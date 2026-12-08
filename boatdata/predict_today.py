@@ -11,6 +11,7 @@ import lightgbm as lgb
 import pandas as pd
 
 from .analyze import JCD
+from . import place
 from .features import FEATS, build, training_frame
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +25,25 @@ def main(hd: str):
     m = lgb.LGBMClassifier(n_estimators=600, learning_rate=0.05, num_leaves=63, min_child_samples=100,
                            subsample=0.8, subsample_freq=1, colsample_bytree=0.8, verbose=-1)
     m.fit(x[FEATS], x["y"], categorical_feature=["jcd"])
+
+    # 2・3着モデル（1着が決まった後の2着、1・2着が決まった後の3着）
+    wp = dict(n_estimators=400, learning_rate=0.06, num_leaves=63, min_child_samples=100,
+              subsample=0.8, subsample_freq=1, colsample_bytree=0.8, verbose=-1)
+
+    def fp(tr, te):
+        mm = lgb.LGBMClassifier(**wp).fit(tr[FEATS], tr["y"], categorical_feature=["jcd"])
+        p = mm.predict_proba(te[FEATS])[:, 1]
+        return p / te.assign(p=p).groupby(["date", "jcd", "rno"])["p"].transform("sum").values
+
+    x = place.add_place_rates(x)
+    x["p1"] = place.oof_p1(x, fp)
+    keep = list(dict.fromkeys(place.RACE + ["finish", "p1"] + place.OWN + place.CTX))
+    xs = x[keep].copy()
+    del x
+    for c in place.OWN + place.CTX:
+        xs[c] = pd.to_numeric(xs[c], errors="coerce").astype("float32")
+    m2, m3 = place.fit(xs)
+    del xs
     today = pd.read_parquet(ROOT / "data" / "program" / f"{hd}.parquet")
     t = build(today, None, hc, ht)
     t["jcd"] = t["jcd"].astype(int)
@@ -31,6 +51,10 @@ def main(hd: str):
         t[c] = pd.to_numeric(t[c], errors="coerce").astype(float)
     t["p"] = m.predict_proba(t[FEATS])[:, 1]
     t["p"] = t["p"] / t.groupby(["jcd", "rno"])["p"].transform("sum")
+    t = place.add_place_rates(t)
+    t["p1"] = t["p"]
+    tri = place.trifecta(t, m2, m3)
+    tri_by = {(int(j), int(r)): place.to_list(g) for (_, j, r), g in tri.groupby(place.RACE)}
     names = pd.read_parquet(ROOT / "data" / "racers" / "0.parquet").set_index("toban")["name"]
 
     def rec(g, target=None):
@@ -38,7 +62,8 @@ def main(hd: str):
                 "race_name": str(g.race_name.iloc[0]), "target": target,
                 "p": {str(int(w)): round(float(p), 4) for w, p in zip(g.waku, g.p)},
                 "names": {str(int(w)): str(names.get(int(tb), "")) for w, tb in zip(g.waku, g.toban)},
-                "st": {str(int(w)): (round(float(v), 3) if pd.notna(v) else None) for w, v in zip(g.waku, g.c_st)}}
+                "st": {str(int(w)): (round(float(v), 3) if pd.notna(v) else None) for w, v in zip(g.waku, g.c_st)},
+                "tri": tri_by.get((int(g.jcd.iloc[0]), int(g.rno.iloc[0])))}
 
     allr, outer = [], []
     for _, g in t.sort_values("waku").groupby(["jcd", "rno"]):
@@ -48,8 +73,8 @@ def main(hd: str):
     top = [r for _, r in sorted(outer, key=lambda z: -z[0])[:8]]
     out = ROOT / "data" / "picks" / f"{hd}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"date": hd, "note": "展示なしモデルv0。races=外枠TOP8、all=全レース",
-                               "races": top, "all": allr}, ensure_ascii=False, indent=1))
+    out.write_text(json.dumps({"date": hd, "note": "展示なしモデルv0＋2・3着モデル。races=外枠TOP8、all=全レース。tri=3連単120通りの確率×10万（place.ORDER順）",
+                               "races": top, "all": allr}, ensure_ascii=False, separators=(",", ":")))
     msg = "🌅 今日の外枠（4〜6号艇）狙い TOP8\n" + "\n".join(
         f"・{JCD[r['jcd']]}{r['rno']}R {r['deadline']}　{r['target']}号艇 {r['names'][str(r['target'])]}"
         f"（1着率{r['p'][str(r['target'])]*100:.0f}%）" for r in top) + \

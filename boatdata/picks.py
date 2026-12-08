@@ -62,8 +62,17 @@ def harville3(p: dict[int, float], a: int, b: int, c: int) -> float:
     return p[a] * p[b] / (1 - p[a]) * p[c] / (1 - p[a] - p[b])
 
 
-def trio(p: dict[int, float], a: int, b: int, c: int) -> float:
-    return sum(harville3(p, x, y, z) for x, y, z in permutations((a, b, c)))
+def tri_table(race: dict, p0: dict[int, float], p: dict[int, float]) -> dict[tuple, float]:
+    """3連単120通りの確率。朝の2・3着モデル（race["tri"]）があればそれを使い、
+    展示での補正（p/p0 の比）を 1着は強く、2・3着は弱めに掛けて正規化する。無ければ Harville."""
+    order = list(permutations(range(1, 7), 3))
+    if race.get("tri"):
+        r = {w: (p[w] / p0[w] if p0.get(w) else 1.0) for w in p}
+        t = {k: v / 1e5 * r.get(k[0], 0) * r.get(k[1], 0) ** 0.5 * r.get(k[2], 0) ** 0.25 for k, v in zip(order, race["tri"])}
+    else:
+        t = {k: harville3(p, *k) for k in permutations(p, 3)}
+    s = sum(t.values()) or 1
+    return {k: v / s for k, v in t.items()}
 
 
 def decide(race: dict, hd: str) -> str:
@@ -73,6 +82,7 @@ def decide(race: dict, hd: str) -> str:
     p, notes = adjust(p0, before)
     nm = {int(k): v for k, v in race["names"].items()}
 
+    tt = tri_table(race, p0, p)
     cands = []
     for a, b, c in permutations(range(1, 7), 3):
         if tgt and tgt not in (a, b):  # 狙いの艇が1着か2着（狙いが無いレースは全部）
@@ -80,7 +90,7 @@ def decide(race: dict, hd: str) -> str:
         o = odds.get(f"t{a}-{b}-{c}")
         if not o:
             continue
-        pr = harville3(p, a, b, c)
+        pr = tt.get((a, b, c), 0.0)
         cands.append(("3連単", f"{a}-{b}-{c}", pr, o, pr * o * DROP))
     trios = ([tuple(sorted((tgt, b, c))) for i, b in enumerate([w for w in range(1, 7) if w != tgt])
               for c in [w for w in range(1, 7) if w != tgt][i + 1:]] if tgt else
@@ -89,7 +99,7 @@ def decide(race: dict, hd: str) -> str:
         o = odds.get(f"f{a}={b2}={c2}")
         if not o:
             continue
-        pr = trio(p, a, b2, c2)
+        pr = sum(tt.get(k, 0.0) for k in permutations((a, b2, c2)))
         cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
 
     msg_plan = plan_message(cands, p, force=race.get('force', False))
