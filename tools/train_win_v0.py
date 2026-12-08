@@ -2,7 +2,7 @@ import sys, time; sys.path.insert(0, ".")
 import numpy as np, pandas as pd, lightgbm as lgb
 from boatdata.features import training_frame, build, FEATS
 t=time.time()
-x, hc, ht = training_frame()
+x, hc, ht, mt = training_frame()
 print("frame", x.shape, round(time.time()-t), "s", flush=True)
 x["jcd"]=x["jcd"].astype(int)
 for c in FEATS:
@@ -28,7 +28,7 @@ m2 = lgb.LGBMClassifier(n_estimators=600, learning_rate=0.05, num_leaves=63, min
                         subsample=0.8, subsample_freq=1, colsample_bytree=0.8, verbose=-1)
 m2.fit(x[FEATS], x["y"], categorical_feature=["jcd"])
 today = pd.read_parquet("data/program/20261209.parquet")
-tx = build(today, None, hc, ht)
+tx = build(today, None, hc, ht, mt)
 tx["jcd"]=tx["jcd"].astype(int)
 for c in FEATS: tx[c]=pd.to_numeric(tx[c], errors="coerce").astype(float)
 tx["p"] = m2.predict_proba(tx[FEATS])[:,1]

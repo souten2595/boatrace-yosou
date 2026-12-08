@@ -12,6 +12,7 @@ import re
 import numpy as np
 import pandas as pd
 
+from . import motor
 from .analyze import load
 
 PRIOR_M = 15  # 件数が少ない選手を全体平均に寄せる強さ
@@ -56,8 +57,10 @@ def _asof(left: pd.DataFrame, right: pd.DataFrame, by: list[str], prefix: str):
     return out
 
 
-def build(rows: pd.DataFrame, races: pd.DataFrame | None, hc: pd.DataFrame, ht: pd.DataFrame) -> pd.DataFrame:
-    """rows: 番組表の選手行（date,jcd,rno,waku,toban,…）。艇ごとの特徴量を返す."""
+def build(rows: pd.DataFrame, races: pd.DataFrame | None, hc: pd.DataFrame, ht: pd.DataFrame,
+          mt: tuple | None = None) -> pd.DataFrame:
+    """rows: 番組表の選手行（date,jcd,rno,waku,toban,…）。艇ごとの特徴量を返す.
+    mt: (モーターの日別累積, 過去の番組表の jcd/date/motor_2r) があればモーター本来の力を足す."""
     x = rows.copy()
     x["date"] = pd.to_datetime(x["date"]).astype("datetime64[s]")
     x["course"] = x["waku"].astype("int64")  # 枠なり前提
@@ -99,6 +102,13 @@ def build(rows: pd.DataFrame, races: pd.DataFrame | None, hc: pd.DataFrame, ht: 
     x["kind"] = x["race_name"].map(_race_kind) if "race_name" in x else 0
     if "deadline" in x:
         x["hour"] = x["deadline"].astype(str).str[:2].astype(float)
+    if mt is not None:
+        d, hist = mt
+        cur = x[["jcd", "date", "motor_2r"]].copy()
+        cur["date"] = cur["date"].astype("datetime64[s]")
+        hh = hist.copy(); hh["date"] = pd.to_datetime(hh["date"]).astype("datetime64[s]")
+        per = motor.periods(pd.concat([hh[~hh["date"].isin(cur["date"].unique())], cur]))
+        x = motor.add(x, d, per)
     return x
 
 
@@ -107,7 +117,7 @@ FEATS = ["waku", "jcd", "cls", "age", "weight", "nat_win", "nat_2r", "loc_win", 
          "nat_win_rank", "nat_win_diff", "loc_win_rank", "motor_2r_rank", "motor_2r_diff",
          "c_win_rank", "c_win_diff", "a_st_rank", "c_st_rank", "c_st_diff",
          "in_nat_win", "in_c_win", "in_c_st", "in_cls", "in_motor_2r", "st_vs_in", "st_vs_inner",
-         "kind", "hour"]
+         "kind", "hour"] + motor.MFEATS
 
 
 def training_frame():
@@ -117,5 +127,13 @@ def training_frame():
                 suffixes=("", "_r"))
     hc, ht = history_tables(e)
     x = build(e, r, hc, ht)
+    # モーター本来の力（前日まで）
+    hist = e[["jcd", "date", "motor_2r"]].copy()
+    hist["date"] = pd.to_datetime(hist["date"]).astype("datetime64[s]")
+    hist["jcd"] = hist["jcd"].astype("int64")
+    per = motor.periods(hist)
+    xx = x.copy(); xx["jcd"] = xx["jcd"].astype("int64")
+    d = motor.daily(motor.residuals(xx.merge(per, on=["jcd", "date"])))
+    x = motor.add(xx, d, per)
     x["y"] = (x["finish"] == 1).fillna(False).astype(int)
-    return x, hc, ht
+    return x, hc, ht, (d, hist)

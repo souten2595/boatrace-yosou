@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def main(hd: str):
-    x, hc, ht = training_frame()
+    x, hc, ht, mt = training_frame()
     x["jcd"] = x["jcd"].astype(int)
     for c in FEATS:
         x[c] = pd.to_numeric(x[c], errors="coerce").astype(float)
@@ -45,7 +45,7 @@ def main(hd: str):
     m2, m3 = place.fit(xs)
     del xs
     today = pd.read_parquet(ROOT / "data" / "program" / f"{hd}.parquet")
-    t = build(today, None, hc, ht)
+    t = build(today, None, hc, ht, mt)
     t["jcd"] = t["jcd"].astype(int)
     for c in FEATS:
         t[c] = pd.to_numeric(t[c], errors="coerce").astype(float)
