@@ -19,6 +19,6 @@ jobs:
           ls -l
           lha -xq k.lzh && lha -xq b.lzh && ls -l
       - name: Show K file (results)
-        run: cd /tmp/p && f=$(ls K*.TXT | head -1) && wc -l "$f" && nkf -w "$f" | head -n 140
+        run: cd /tmp/p && f=$(ls k*.txt | head -1) && wc -l "$f" && nkf -w "$f" | head -n 230
       - name: Show B file (program)
-        run: cd /tmp/p && f=$(ls B*.TXT | head -1) && wc -l "$f" && nkf -w "$f" | head -n 70
+        run: cd /tmp/p && f=$(ls b*.txt | head -1) && wc -l "$f" && nkf -w "$f" | head -n 90
