@@ -3,9 +3,12 @@
 data/picks/<YYYYMMDD>.json の各レースについて:
  1. 直前情報（展示タイム・スタート展示）と 3連単/3連複オッズを取得
  2. 事前モデルの勝率を展示で少し補正
- 3. 狙いの艇（target）を1着にした3連単と、狙いの艇を含む3連複の期待値を計算
-    期待値 = 的中確率 × オッズ × 0.9（締切直前の下落を見込んで1割引く）
- 4. 期待値 1.1 以上（目標の回収率110%）の買い目があれば最終予想、無ければ「見送り」を通知
+ 3. 買い方（オーナーの方針）:
+    - 1レース 2,000円。当たりやすい順に買い目を足して「3回に1回（約33%）」当たる組を作る
+    - その組の合成オッズ（締切直前の下落 1割引き込み）が 4倍以上なら「買い」、届かなければ「見送り」
+    - 配分は合成オッズの考え方（オッズに反比例、100円単位）
+    - 期待値の高い大穴があれば、予算を超えても追加をすすめる
+    候補は 狙いの艇が1着か2着の3連単、狙いの艇を含む3連複
 
 使い方: python -m boatdata.picks loop --until 15:00
        python -m boatdata.picks test 20261208 13 12   （送らずに表示だけ）
@@ -23,11 +26,8 @@ from .analyze import JCD
 from .notify import send
 
 ROOT = Path(__file__).resolve().parent.parent
-EV_MIN = 1.10      # 目標回収率 110%
 DROP = 0.90        # 締切直前のオッズ下落の見込み
 P_MIN = 0.01       # 的中確率 1% 未満の大穴は買わない
-MAX_3T = 5
-MAX_3F = 3
 
 
 def adjust(p: dict[int, float], before: dict) -> tuple[dict[int, float], list[str]]:
@@ -74,12 +74,14 @@ def decide(race: dict, hd: str) -> str:
     nm = {int(k): v for k, v in race["names"].items()}
 
     cands = []
-    for b, c in permutations([w for w in range(1, 7) if w != tgt], 2):
-        o = odds.get(f"t{tgt}-{b}-{c}")
+    for a, b, c in permutations(range(1, 7), 3):
+        if tgt not in (a, b):          # 狙いの艇が1着か2着
+            continue
+        o = odds.get(f"t{a}-{b}-{c}")
         if not o:
             continue
-        pr = harville3(p, tgt, b, c)
-        cands.append(("3連単", f"{tgt}-{b}-{c}", pr, o, pr * o * DROP))
+        pr = harville3(p, a, b, c)
+        cands.append(("3連単", f"{a}-{b}-{c}", pr, o, pr * o * DROP))
     others = [w for w in range(1, 7) if w != tgt]
     for i, b in enumerate(others):
         for c in others[i + 1:]:
@@ -90,11 +92,7 @@ def decide(race: dict, hd: str) -> str:
             pr = trio(p, a, b2, c2)
             cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
 
-    good3 = sorted([x for x in cands if x[0] == "3連単" and x[4] >= EV_MIN and x[2] >= P_MIN],
-                   key=lambda x: -x[4])[:MAX_3T]
-    goodf = sorted([x for x in cands if x[0] == "3連複" and x[4] >= EV_MIN and x[2] >= P_MIN],
-                   key=lambda x: -x[4])[:MAX_3F]
-
+    msg_plan = plan_message(cands, p)
     # 市場が見ている「狙いの艇の1着率」（3連単オッズから逆算）
     inv = {k: 1 / v for k, v in odds.items() if k.startswith("t") and v}
     tot = sum(inv.values())
@@ -109,17 +107,66 @@ def decide(race: dict, hd: str) -> str:
     body = "展示タイム " + " ".join(tj) + "\nスタート展示 " + "／".join(ex)
     if notes:
         body += "\n" + "\n".join(notes)
+    return f"{head}\n{body}\n\n{msg_plan}"
 
-    if not good3 and not goodf:
-        best = max((x for x in cands), key=lambda x: x[4], default=None)
-        msg = (f"{head}\n{body}\n\n🙅 **見送り**：オッズが下がりすぎ（人気しすぎ）で、買うと損になる判断です。"
-               f"\n期待値1.1以上の買い目がありません"
-               + (f"（最高でも {best[0]} {best[1]} の期待値 {best[4]:.2f}）" if best else ""))
-        return msg
-    lines = [f"{k} {c}　{o:.1f}倍　的中率{pr*100:.1f}%　期待値{ev:.2f}" for k, c, pr, o, ev in good3 + goodf]
-    msg = (f"{head}\n{body}\n\n✅ **最終予想**（期待値1.1以上だけ）\n" + "\n".join(lines) +
-           "\n※期待値＝的中率×オッズ×0.9（直前の下落を見込み）。各100円均等の想定")
-    return msg
+
+# ---------------------------------------------------------------- 買い方（オーナーの方針）
+BUDGET = 2000        # 1レースの予算
+HIT_TARGET = 0.33    # 3回に1回は当てる
+SYN_MIN = 4.0        # 合成オッズ 4倍以上なら買い
+MAX_TICKETS = 20
+LONG_ODDS = 100      # 大穴の目安
+LONG_EV = 2.0        # 大穴として追加をすすめる期待値
+
+
+def _stakes(sel):
+    """合成オッズの考え方：どれが当たっても払戻がほぼ同じになるよう、オッズに反比例で配分（100円単位）."""
+    inv = [1 / o for _, _, _, o, _ in sel]
+    tot = sum(inv)
+    st = [max(100, int(round(BUDGET * x / tot / 100)) * 100) for x in inv]
+    while sum(st) > BUDGET and max(st) > 100:
+        i = st.index(max(st)); st[i] -= 100
+    return st
+
+
+def plan(cands, kind):
+    pool = sorted([x for x in cands if x[0] == kind], key=lambda x: -x[2])  # 当たりやすい順
+    sel, hit = [], 0.0
+    for x in pool:
+        if hit >= HIT_TARGET or len(sel) >= MAX_TICKETS:
+            break
+        sel.append(x); hit += x[2]
+    if not sel:
+        return None
+    syn = 1 / sum(1 / x[3] for x in sel)          # 今のオッズでの合成オッズ
+    syn_d = syn * DROP                              # 締切直前の下落を見込んだ合成オッズ
+    return {"kind": kind, "sel": sel, "hit": hit, "syn": syn, "syn_d": syn_d}
+
+
+def plan_message(cands, p):
+    plans = [x for x in (plan(cands, "3連単"), plan(cands, "3連複")) if x]
+    ok = [x for x in plans if x["hit"] >= HIT_TARGET * 0.9 and x["syn_d"] >= SYN_MIN]
+    lines = []
+    if ok:
+        best = max(ok, key=lambda x: x["syn_d"] * x["hit"])
+        st = _stakes(best["sel"])
+        lines.append(f"✅ **買い**：{best['kind']} {len(best['sel'])}点・計{sum(st):,}円")
+        lines.append(f"的中率 約{best['hit']*100:.0f}%／合成オッズ {best['syn']:.1f}倍（直前の下落込み {best['syn_d']:.1f}倍）")
+        for (k, c, pr, o, ev), s in zip(best["sel"], st):
+            lines.append(f"・{c}　{o:.1f}倍　{s:,}円（当たれば約{int(s*o):,}円）")
+    else:
+        lines.append("🙅 **見送り**：オッズが下がりすぎで、買うと損になる判断です")
+        for x in plans:
+            lines.append(f"（{x['kind']}：的中率{x['hit']*100:.0f}%にすると合成オッズ{x['syn_d']:.1f}倍で、4倍に届かず）")
+    chosen = {c for x in ok for _, c, _, _, _ in x["sel"]} if ok else set()
+    longs = sorted([x for x in cands if x[3] >= LONG_ODDS and x[4] >= LONG_EV and x[2] >= 0.004
+                    and x[1] not in chosen], key=lambda x: -x[4])[:3]
+    if longs:
+        lines.append("\n💥 **大穴の期待あり**：予算2,000円を超えても、追加で買う価値ありと判断")
+        for k, c, pr, o, ev in longs:
+            lines.append(f"・{k} {c}　{o:.1f}倍　100円（的中率{pr*100:.1f}%／期待値{ev:.1f}）")
+    lines.append("※的中率はクロの予想確率から計算。合成オッズ4倍以上・3回に1回の的中を目安に判断")
+    return "\n".join(lines)
 
 
 def loop(until_hhmm: str):
