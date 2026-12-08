@@ -1,0 +1,18 @@
+name: notify-message
+# クロが手動予想などを Discord に送る用
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: "送る本文"
+        required: true
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          MSG: ${{ inputs.message }}
+        run: python -m boatdata.notify "$MSG"
