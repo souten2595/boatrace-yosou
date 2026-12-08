@@ -166,8 +166,10 @@ def plan_message(cands, p, force=False):
         st = _stakes(best["sel"])
         lines.append(f"✅ **買い**：{best['kind']} {len(best['sel'])}点・計{sum(st):,}円")
         lines.append(f"的中率 約{best['hit']*100:.0f}%／合成オッズ {best['syn']:.1f}倍（直前の下落込み {best['syn_d']:.1f}倍）")
-        for (k, c, pr, o, ev), s in zip(best["sel"], st):
-            lines.append(f"・{c}　{o:.1f}倍　{s:,}円（当たれば約{int(s*o):,}円）")
+        pays = [int(s * o) for (_, _, _, o, _), s in zip(best["sel"], st)]
+        lines.append(f"当たったときの払戻：最低 約{min(pays):,}円〜最高 約{max(pays):,}円（100円単位なので均等にはなりません）")
+        for ((k, c, pr, o, ev), s), pay in sorted(zip(zip(best["sel"], st), pays), key=lambda z: -z[0][1]):
+            lines.append(f"・{c}　{o:.1f}倍　{s:,}円（当たれば約{pay:,}円）")
     else:
         lines.append("🙅 **見送り**：オッズが下がりすぎで、買うと損になる判断です")
         for x in plans:
