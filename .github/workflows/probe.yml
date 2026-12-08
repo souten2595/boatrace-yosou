@@ -1,0 +1,24 @@
+name: probe-data-format
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/probe.yml"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install lhasa
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lhasa nkf
+      - name: Download one day (K and B)
+        run: |
+          set -x
+          mkdir -p /tmp/p && cd /tmp/p
+          curl -fsS -o k.lzh https://www1.mbrace.or.jp/od2/K/202612/k261206.lzh
+          sleep 2
+          curl -fsS -o b.lzh https://www1.mbrace.or.jp/od2/B/202612/b261206.lzh
+          ls -l
+          lha -xq k.lzh && lha -xq b.lzh && ls -l
+      - name: Show K file (results)
+        run: cd /tmp/p && f=$(ls K*.TXT | head -1) && wc -l "$f" && nkf -w "$f" | head -n 140
+      - name: Show B file (program)
+        run: cd /tmp/p && f=$(ls B*.TXT | head -1) && wc -l "$f" && nkf -w "$f" | head -n 70
