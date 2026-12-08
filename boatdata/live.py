@@ -204,17 +204,16 @@ def parse_odds3f(s: BeautifulSoup) -> dict[str, float | None]:
 
 # ------------------------------------------------------------------ 保存
 def _append(kind: str, rows: list[dict]):
+    """保存のたびに新しいファイルを作る（既存ファイルを書き直さないので git の履歴が膨らまない）."""
     if not rows:
         return
     df = pd.DataFrame(rows)
-    month = df["date"].iloc[0][:7] if isinstance(df["date"].iloc[0], str) else ""
-    p = LIVE / kind / f"{month}.parquet"
+    day = str(df["date"].iloc[0])
+    p = LIVE / kind / day[:7] / f"{day}_{now():%H%M%S}.parquet"
     p.parent.mkdir(parents=True, exist_ok=True)
-    if p.exists():
-        df = pd.concat([pd.read_parquet(p), df], ignore_index=True)
     for c in df.columns:
         if df[c].dtype == "float64":
-            df[c] = df[c].astype("float32")
+            df[c] = df[c].astype("float16" if kind == "odds" else "float32")
     df.to_parquet(p, compression="zstd", compression_level=19, index=False)
 
 
@@ -275,7 +274,7 @@ def loop(until_hhmm: str):
                 done.add((jcd, rno, phase))
                 if phase == "pre":
                     done.add((jcd, rno, "pre"))
-        if (now() - last_save).total_seconds() > 1800 or now() >= end:
+        if (now() - last_save).total_seconds() > 7200 or now() >= end:   # 2時間ごとに保存
             _append("before", buf_b)
             _append("odds", buf_o)
             buf_b, buf_o = [], []

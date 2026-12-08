@@ -89,14 +89,19 @@ def _compact(df: pd.DataFrame, table: str) -> pd.DataFrame:
     return df
 
 
-def _path(table: str, year: int) -> Path:
+MONTHLY_FROM = (2026, 12)   # ここから先は月ごとのファイル（履歴の肥大を防ぐ）
+
+
+def _path(table: str, year: int, month: int | None = None) -> Path:
+    if month is not None and (year, month) >= MONTHLY_FROM:
+        return DATA / table / f"{year}-{month:02d}.parquet"
     return DATA / table / f"{year}.parquet"
 
 
-def _save(table: str, year: int, new: pd.DataFrame, keys: list[str]):
+def _save(table: str, year: int, new: pd.DataFrame, keys: list[str], month: int | None = None):
     if new.empty:
         return
-    p = _path(table, year)
+    p = _path(table, year, month)
     p.parent.mkdir(parents=True, exist_ok=True)
     if p.exists():
         old = pd.read_parquet(p)
@@ -112,10 +117,10 @@ def _save(table: str, year: int, new: pd.DataFrame, keys: list[str]):
 
 
 def _done_dates(year: int) -> set:
-    p = _path("races", year)
-    if not p.exists():
+    ps = [x for x in [_path("races", year)] + sorted((DATA / "races").glob(f"{year}-*.parquet")) if x.exists()]
+    if not ps:
         return set()
-    s = pd.read_parquet(p, columns=["date", "weather"])
+    s = pd.concat([pd.read_parquet(x, columns=["date", "weather"]) for x in ps])
     s = s[s["weather"].notna()]  # 成績まで取れている日だけ「済み」扱い
     return set(pd.to_datetime(s["date"]).dt.date)
 
@@ -135,7 +140,7 @@ def collect(start: date, end: date):
         time.sleep(WAIT_SEC)
         k = _fetch_txt("K", d)
         time.sleep(WAIT_SEC)
-        acc = by_year.setdefault(y, {t: [] for t in TABLES})
+        acc = by_year.setdefault((y, d.month if (y, d.month) >= MONTHLY_FROM else None), {t: [] for t in TABLES})
         if b:
             races, ents = parse_b(b, d)
             acc["races"].append(pd.DataFrame(races))
@@ -151,11 +156,11 @@ def collect(start: date, end: date):
         # 月末ごとに書き出し（途中で止まっても進捗が残る）
         if d.day == 1 or d > end:
             _flush(by_year)
-            by_year = {}
+            by_year = {}  # noqa
 
 
 def _flush(by_year):
-    for y, acc in by_year.items():
+    for (y, m), acc in by_year.items():
         def cat(name):
             xs = [x for x in acc.get(name, []) if not x.empty]
             return pd.concat(xs, ignore_index=True) if xs else pd.DataFrame()
@@ -168,9 +173,9 @@ def _flush(by_year):
         ents, ke = cat("entries"), cat("k_entries")
         if not ents.empty and not ke.empty:
             ents = ents.merge(ke.drop(columns=["toban"]), on=ek, how="left")
-        _save("races", y, races, rk)
-        _save("entries", y, ents, ek)
-        _save("payouts", y, cat("payouts"), ["date", "jcd", "rno", "bet", "combo"])
+        _save("races", y, races, rk, m)
+        _save("entries", y, ents, ek, m)
+        _save("payouts", y, cat("payouts"), ["date", "jcd", "rno", "bet", "combo"], m)
         racers = cat("racers")
         if not racers.empty:
             _save("racers", 0, racers.drop_duplicates("toban", keep="last"), ["toban"])
