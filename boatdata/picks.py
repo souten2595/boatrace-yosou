@@ -150,7 +150,7 @@ def make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st):
     if 1 in valid and len(valid) >= 4:
         inner = [k for k in valid if course[k] in (2, 3, 4)]
         fastest = min(inner, key=valid.get) if inner else None
-        gap = valid[1] - valid[fastest] if fastest else 0
+        gap = round(valid[1] - valid[fastest], 2) if fastest else 0
         if fastest and gap >= 0.04:
             c = course[fastest]
             follow = min([k for k in valid if course[k] == c + 1], default=None)
