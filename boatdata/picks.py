@@ -75,38 +75,44 @@ def decide(race: dict, hd: str) -> str:
 
     cands = []
     for a, b, c in permutations(range(1, 7), 3):
-        if tgt not in (a, b):          # 狙いの艇が1着か2着
+        if tgt and tgt not in (a, b):  # 狙いの艇が1着か2着（狙いが無いレースは全部）
             continue
         o = odds.get(f"t{a}-{b}-{c}")
         if not o:
             continue
         pr = harville3(p, a, b, c)
         cands.append(("3連単", f"{a}-{b}-{c}", pr, o, pr * o * DROP))
-    others = [w for w in range(1, 7) if w != tgt]
-    for i, b in enumerate(others):
-        for c in others[i + 1:]:
-            a, b2, c2 = sorted((tgt, b, c))
-            o = odds.get(f"f{a}={b2}={c2}")
-            if not o:
-                continue
-            pr = trio(p, a, b2, c2)
-            cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
+    trios = ([tuple(sorted((tgt, b, c))) for i, b in enumerate([w for w in range(1, 7) if w != tgt])
+              for c in [w for w in range(1, 7) if w != tgt][i + 1:]] if tgt else
+             [(a, b, c) for a in range(1, 7) for b in range(a + 1, 7) for c in range(b + 1, 7)])
+    for a, b2, c2 in trios:
+        o = odds.get(f"f{a}={b2}={c2}")
+        if not o:
+            continue
+        pr = trio(p, a, b2, c2)
+        cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
 
     msg_plan = plan_message(cands, p)
     # 市場が見ている「狙いの艇の1着率」（3連単オッズから逆算）
     inv = {k: 1 / v for k, v in odds.items() if k.startswith("t") and v}
     tot = sum(inv.values())
-    mkt = sum(v for k, v in inv.items() if k.startswith(f"t{tgt}-")) / tot if tot else None
-
-    head = (f"🚤 {JCD[jcd]}{rno}R（{race['deadline']}締切）{race.get('race_name','')}\n"
-            f"狙い：{tgt}号艇 {nm.get(tgt,'')}\n"
-            f"クロの1着率 {p0[tgt]*100:.0f}%→展示補正後 {p[tgt]*100:.0f}%"
-            + (f"／オッズから見た1着率 {mkt*100:.0f}%" if mkt else ""))
+    if tgt:
+        mkt = sum(v for k, v in inv.items() if k.startswith(f"t{tgt}-")) / tot if tot else None
+        head = (f"🚤 {JCD[jcd]}{rno}R（{race['deadline']}締切）{race.get('race_name','')}\n"
+                f"狙い：{tgt}号艇 {nm.get(tgt,'')}\n"
+                f"クロの1着率 {p0[tgt]*100:.0f}%→展示補正後 {p[tgt]*100:.0f}%"
+                + (f"／オッズから見た1着率 {mkt*100:.0f}%" if mkt else ""))
+    else:
+        top = sorted(p, key=p.get, reverse=True)[:3]
+        head = (f"🔎 {JCD[jcd]}{rno}R（{race['deadline']}締切）{race.get('race_name','')}　※全レース検索で条件クリア\n"
+                "クロの1着率 " + "／".join(f"{w}号艇{nm.get(w,'')} {p[w]*100:.0f}%" for w in top))
     tj = [f"{w}:{before.get(f'tenji{w}')}" for w in range(1, 7)]
     ex = [f"{w}号艇{before.get(f'ex_course{w}')}C {before.get(f'ex_st{w}')}" for w in range(1, 7)]
     body = "展示タイム " + " ".join(tj) + "\nスタート展示 " + "／".join(ex)
     if notes:
         body += "\n" + "\n".join(notes)
+    if race.get("only_buy") and "✅" not in msg_plan:
+        return ""      # 全レース検索は条件を満たしたときだけ通知
     return f"{head}\n{body}\n\n{msg_plan}"
 
 
@@ -174,7 +180,10 @@ def loop(until_hhmm: str):
     f = ROOT / "data" / "picks" / f"{hd}.json"
     if not f.exists():
         print("no picks today"); return
-    races = json.loads(f.read_text())["races"]
+    js = json.loads(f.read_text())
+    races = js["races"]
+    seen = {(r["jcd"], r["rno"]) for r in races}
+    races += [dict(r, only_buy=True, target=None) for r in js.get("all", []) if (r["jcd"], r["rno"]) not in seen]
     end = live.now().replace(hour=int(until_hhmm[:2]), minute=int(until_hhmm[3:]), second=0)
     done = set()
     while live.now() < end and len(done) < len(races):
@@ -194,8 +203,9 @@ def loop(until_hhmm: str):
                     msg = decide(r, hd)
                 except Exception as e:  # noqa: BLE001
                     msg = f"⚠ {JCD[r['jcd']]}{r['rno']}R：データ取得に失敗したため予想を出せませんでした（{e}）"
-                send(msg)
-                print(msg, flush=True)
+                if msg:
+                    send(msg)
+                print(msg or f"{key} 条件を満たさず（通知なし）", flush=True)
                 done.add(key)
         time.sleep(20)
 
@@ -203,7 +213,8 @@ def loop(until_hhmm: str):
 if __name__ == "__main__":
     if sys.argv[1] == "test":
         hd, jcd, rno = sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
-        race = {"jcd": jcd, "rno": rno, "deadline": "--:--", "target": 4,
+        tgt = None if len(sys.argv) > 5 and sys.argv[5] == "all" else 4
+        race = {"jcd": jcd, "rno": rno, "deadline": "--:--", "target": tgt,
                 "p": {str(w): v for w, v in zip(range(1, 7), [.4, .15, .12, .18, .1, .05])},
                 "names": {str(w): f"選手{w}" for w in range(1, 7)}}
         print(decide(race, hd))
