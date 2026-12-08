@@ -1,0 +1,36 @@
+name: live-record
+# 直前情報とオッズの自動記録（朝・昼・夜の3本をリレー）
+on:
+  schedule:
+    - cron: "45 22 * * *"   # 07:45 JST 〜 13:45
+    - cron: "40 4 * * *"    # 13:40 JST 〜 19:30
+    - cron: "25 10 * * *"   # 19:25 JST 〜 23:59
+  workflow_dispatch:
+    inputs:
+      until: {description: "終了時刻 HH:MM (JST)", required: true, default: "23:59"}
+permissions:
+  contents: write
+concurrency:
+  group: live
+  cancel-in-progress: false
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r requirements.txt
+      - name: Decide end time
+        id: t
+        run: |
+          if [ -n "${{ inputs.until }}" ]; then echo "until=${{ inputs.until }}" >> $GITHUB_OUTPUT; exit 0; fi
+          h=$(TZ=Asia/Tokyo date +%H)
+          if [ $h -lt 12 ]; then u=13:45; elif [ $h -lt 18 ]; then u=19:30; else u=23:59; fi
+          echo "until=$u" >> $GITHUB_OUTPUT
+      - name: Record
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python -m boatdata.live loop --until ${{ steps.t.outputs.until }}

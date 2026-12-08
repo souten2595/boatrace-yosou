@@ -135,12 +135,11 @@ def parse_before(s: BeautifulSoup) -> dict:
         rec[f"ex_st{w}"] = (-v if (flag == "F" and v is not None) else v)
     # 気象
     txt = _n(s.get_text(" "))
-    for key, pat in {"temp": r"気温\s*([\d.]+)℃", "wind": r"風速\s*(\d+)m",
-                     "water": r"水温\s*([\d.]+)℃", "wave": r"波高\s*(\d+)cm"}.items():
+    for key, pat in {"temp": r"気温\s*([\d.]+)", "wind": r"風速\s*(\d+)m",
+                     "water": r"水温\s*([\d.]+)", "wave": r"波高\s*(\d+)cm"}.items():
         m = re.search(pat, txt)
         rec[key] = float(m.group(1)) if m else None
-    wi = s.select_one("[class*='is-wind']")
-    m = re.search(r"is-wind(\d+)", " ".join(wi.get("class", []))) if wi else None
+    m = re.search(r"is-(?:wind|direction)(\d+)", str(s.select_one("[class*='weather1']") or ""))
     rec["wind_dir"] = int(m.group(1)) if m else None
     w = s.select_one("[class*='weather1_bodyUnitImage'][class*='is-weather']")
     m = re.search(r"is-weather(\d+)", " ".join(w.get("class", []))) if w else None
