@@ -52,7 +52,7 @@ def main(hd: str):
     msg = "🌅 今日の外枠（4〜6号艇）狙い TOP8\n" + "\n".join(
         f"・{JCD[r['jcd']]}{r['rno']}R {r['deadline']}　{r['target']}号艇 {r['names'][str(r['target'])]}"
         f"（1着率{r['p'][str(r['target'])]*100:.0f}%）" for r in top) + \
-        "\n※締切5分前に最終予想を送ります。全レースから条件を満たしたものも随時お知らせします"
+        "\n※締切7分前に最終予想を送ります。全レースから条件を満たしたものも随時お知らせします"
     print(msg)
     return msg
 

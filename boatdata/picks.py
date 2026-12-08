@@ -1,4 +1,4 @@
-"""指定レースの最終予想を、締切5分前ごろに Discord へ送る.
+"""指定レースの最終予想を、締切7分前ごろに Discord へ送る（オーナーが確認して買う時間を確保）.
 
 data/picks/<YYYYMMDD>.json の各レースについて:
  1. 直前情報（展示タイム・スタート展示）と 3連単/3連複オッズを取得
@@ -194,11 +194,11 @@ def loop(until_hhmm: str):
             h, m = map(int, r["deadline"].split(":"))
             t = live.now().replace(hour=h, minute=m, second=0)
             left = (t - live.now()).total_seconds() / 60
-            if left < 2.5:      # 間に合わないレースは飛ばす
+            if left < 4.5:      # 間に合わないレースは飛ばす（買う時間が必要）
                 print("skip (too late)", key, flush=True)
                 done.add(key)
                 continue
-            if left <= 5.5:
+            if left <= 7.5:     # 締切7分前ごろに通知
                 try:
                     msg = decide(r, hd)
                 except Exception as e:  # noqa: BLE001
