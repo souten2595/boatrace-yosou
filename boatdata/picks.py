@@ -92,7 +92,7 @@ def decide(race: dict, hd: str) -> str:
         pr = trio(p, a, b2, c2)
         cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
 
-    msg_plan = plan_message(cands, p)
+    msg_plan = plan_message(cands, p, force=race.get('force', False))
     # 市場が見ている「狙いの艇の1着率」（3連単オッズから逆算）
     inv = {k: 1 / v for k, v in odds.items() if k.startswith("t") and v}
     tot = sum(inv.values())
@@ -109,6 +109,12 @@ def decide(race: dict, hd: str) -> str:
     tj = [f"{w}:{before.get(f'tenji{w}')}" for w in range(1, 7)]
     ex = [f"{w}号艇{before.get(f'ex_course{w}')}C {before.get(f'ex_st{w}')}" for w in range(1, 7)]
     body = "展示タイム " + " ".join(tj) + "\nスタート展示 " + "／".join(ex)
+    wind, wave = before.get("wind"), before.get("wave")
+    if wind is not None:
+        w = f"風 {wind:.0f}m／波 {wave:.0f}cm" if wave is not None else f"風 {wind:.0f}m"
+        if wind >= 5:
+            w += "　⚠ 強風：ターンが流れやすく荒れ注意（1コースの1着率は5m以上で約51%、7m以上で約47%）"
+        body += "\n" + w
     if notes:
         body += "\n" + "\n".join(notes)
     if race.get("only_buy") and "✅" not in msg_plan:
@@ -149,9 +155,11 @@ def plan(cands, kind):
     return {"kind": kind, "sel": sel, "hit": hit, "syn": syn, "syn_d": syn_d}
 
 
-def plan_message(cands, p):
+def plan_message(cands, p, force=False):
     plans = [x for x in (plan(cands, "3連単"), plan(cands, "3連複")) if x]
     ok = [x for x in plans if x["hit"] >= HIT_TARGET * 0.9 and x["syn_d"] >= SYN_MIN]
+    if force and not ok:
+        ok = plans
     lines = []
     if ok:
         best = max(ok, key=lambda x: x["syn_d"] * x["hit"])
@@ -211,7 +219,14 @@ def loop(until_hhmm: str):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "test":
+    if sys.argv[1] == "demo":
+        hd, jcd, rno = sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+        race = {"jcd": jcd, "rno": rno, "deadline": "16:12", "target": 4, "race_name": "ドリーム戦", "force": True,
+                "p": {str(w): v for w, v in zip(range(1, 7), [.40, .13, .14, .22, .07, .04])},
+                "names": {"1": "守屋美穂", "2": "鎌倉涼", "3": "西橋奈未", "4": "三浦永理", "5": "大山千広", "6": "武井莉里佳"}}
+        msg = "🧪【見本】条件を満たしたと仮定した通知のサンプルです（12/8 尼崎12Rのデータ）\n\n" + decide(race, hd)
+        send(msg); print(msg)
+    elif sys.argv[1] == "test":
         hd, jcd, rno = sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
         tgt = None if len(sys.argv) > 5 and sys.argv[5] == "all" else 4
         race = {"jcd": jcd, "rno": rno, "deadline": "--:--", "target": tgt,
