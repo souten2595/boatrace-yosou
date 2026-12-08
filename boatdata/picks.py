@@ -75,11 +75,46 @@ def tri_table(race: dict, p0: dict[int, float], p: dict[int, float]) -> dict[tup
     return {k: v / s for k, v in t.items()}
 
 
+CTX = {}   # 直前モデル（loop の最初に学習）: model, hc, rows
+
+
+def setup_direct(hd: str):
+    """過去データで直前モデル（進入・展示タイム・風・波）を学習し、当日の朝の特徴を用意する."""
+    import pandas as pd
+    from . import direct
+    from .features import build
+    m, hc, ht, mt = direct.train()
+    today = pd.read_parquet(ROOT / "data" / "program" / f"{hd}.parquet")
+    rows = build(today, None, hc, ht, mt)
+    rows["jcd"] = rows["jcd"].astype(int)
+    CTX.update(model=m, hc=hc, rows=rows)
+
+
+def direct_p(jcd: int, rno: int, before: dict):
+    if not CTX or not before:
+        return None
+    from . import direct
+    r = CTX["rows"]
+    g = r[(r["jcd"] == jcd) & (r["rno"] == rno)]
+    if len(g) < 5:
+        return None
+    return direct.predict(CTX["model"], g, before, CTX["hc"])
+
+
 def decide(race: dict, hd: str) -> str:
     jcd, rno, tgt = race["jcd"], race["rno"], race["target"]
     before, odds = live.fetch_race(hd, jcd, rno, "pre")
     p0 = {int(k): v for k, v in race["p"].items()}
     p, notes = adjust(p0, before)
+    try:
+        pd_ = direct_p(jcd, rno, before)
+    except Exception as e:  # noqa: BLE001
+        print("direct model failed", e, flush=True)
+        pd_ = None
+    if pd_:
+        p = {w: pd_.get(w, 0.0) for w in p0}
+        s = sum(p.values()) or 1
+        p = {w: v / s for w, v in p.items()}
     nm = {int(k): v for k, v in race["names"].items()}
 
     tt = tri_table(race, p0, p)
@@ -107,7 +142,7 @@ def decide(race: dict, hd: str) -> str:
     tag = "🔎 全レース検索でヒット\n" if not tgt else ""
     head = f"{tag}🚤 {JCD[jcd]}{rno}R（{race['deadline']}締切）{race.get('race_name','')}"
     if tgt:
-        head += f"\n狙い：{tgt}号艇 {nm.get(tgt,'')}\nクロの1着率 {p0[tgt]*100:.0f}%→展示補正後 {p[tgt]*100:.0f}%"
+        head += f"\n狙い：{tgt}号艇 {nm.get(tgt,'')}\nクロの1着率 {p0[tgt]*100:.0f}%→直前情報で {p[tgt]*100:.0f}%"
     msg = f"{head}\n\n📝 **クロの見解**\n{view}\n\n{msg_plan}"
     if race.get("only_buy") and "✅" not in msg_plan:
         return ""      # 全レース検索は条件を満たしたときだけ通知
@@ -258,6 +293,11 @@ def loop(until_hhmm: str):
     if not f.exists():
         print("no picks today"); return
     js = json.loads(f.read_text())
+    try:
+        setup_direct(hd)
+        print("direct model ready", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("direct model setup failed, fallback to rules:", e, flush=True)
     races = js["races"]
     seen = {(r["jcd"], r["rno"]) for r in races}
     races += [dict(r, only_buy=True, target=None) for r in js.get("all", []) if (r["jcd"], r["rno"]) not in seen]
