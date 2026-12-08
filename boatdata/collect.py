@@ -33,7 +33,7 @@ def _fetch_txt(kind: str, d: date) -> bytes | None:
     name = f"{kind.lower()}{d:%y%m%d}"
     url = f"{BASE}/{kind}/{d:%Y%m}/{name}.lzh"
     req = urllib.request.Request(url, headers=UA)
-    for attempt in range(3):
+    for attempt in range(5):
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 blob = r.read()
@@ -42,7 +42,7 @@ def _fetch_txt(kind: str, d: date) -> bytes | None:
             if e.code == 404:
                 return None
             time.sleep(10 * (attempt + 1))
-        except urllib.error.URLError:
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
             time.sleep(10 * (attempt + 1))
     else:
         raise RuntimeError(f"download failed: {url}")
