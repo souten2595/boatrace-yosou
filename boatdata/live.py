@@ -6,7 +6,7 @@
 
 記録のタイミング（1レースにつき）:
   - 締切 7分前〜締切 : 直前情報（展示タイム・チルト・部品交換・スタート展示・気象）＋ 3連単/2連単オッズ
-  - 締切 2分前〜締切 : 3連単オッズをもう一度（締切直前のオッズ変化を見るため）
+  - 締切 2分前〜締切 : 3連単・3連複オッズをもう一度（締切直前のオッズ変化を見るため）
 保存先: data/live/before/<YYYY-MM>.parquet, data/live/odds/<YYYY-MM>.parquet
 アクセスは 1 リクエストごとに間隔をあける（公式サイトの規約順守）。
 """
@@ -32,7 +32,7 @@ UA = {"User-Agent": "boatrace-yosou personal research (github.com/souten2595/boa
 WAIT = 2.0
 COMBOS3 = [f"{a}-{b}-{c}" for a in range(1, 7) for b in range(1, 7) for c in range(1, 7)
            if len({a, b, c}) == 3]
-COMBOS2 = [f"{a}-{b}" for a in range(1, 7) for b in range(1, 7) if a != b]
+COMBOS3F = [f"{a}={b}={c}" for a in range(1, 7) for b in range(a + 1, 7) for c in range(b + 1, 7)]
 
 
 def now() -> datetime:
@@ -175,18 +175,30 @@ def parse_odds3t(s: BeautifulSoup) -> dict[str, float | None]:
     return out
 
 
-def parse_odds2t(s: BeautifulSoup) -> dict[str, float | None]:
-    """2連単（odds2tf ページの1つ目の表）. 列=1着, 各セル (2着, オッズ)."""
+def parse_odds3f(s: BeautifulSoup) -> dict[str, float | None]:
+    """3連複オッズ表（odds3f）: 列=一番小さい艇番。3連単と同じく2番目の艇のセルが rowspan."""
     t = s.select("table")[1]
-    out = {}
+    out: dict[str, float | None] = {}
+    second = [None] * 6
     for tr in t.select("tbody tr"):
         tds = tr.select("td")
-        if len(tds) != 12:
+        if len(tds) == 18:
+            step, has_second = 3, True
+        elif len(tds) == 12:
+            step, has_second = 2, False
+        else:
             continue
         for j in range(6):
-            b = _n(tds[2 * j].get_text())
-            if b.isdigit():
-                out[f"{j+1}-{b}"] = _odds_val(tds[2 * j + 1])
+            base = step * j
+            if has_second:
+                b = _n(tds[base].get_text())
+                second[j] = int(b) if b.isdigit() else None
+                base += 1
+            c = _n(tds[base].get_text())
+            if second[j] is None or not c.isdigit():
+                continue
+            a, b, c = sorted((j + 1, second[j], int(c)))
+            out[f"{a}={b}={c}"] = _odds_val(tds[base + 1])
     return out
 
 
@@ -215,9 +227,8 @@ def fetch_race(hd: str, jcd: int, rno: int, phase: str) -> tuple[dict | None, di
         before = {**key, **parse_before(get(f"{BASE}/beforeinfo?{q}"))}
     o3 = parse_odds3t(get(f"{BASE}/odds3t?{q}"))
     odds = {**key, **{f"t{c}": o3.get(c) for c in COMBOS3}}
-    if phase == "pre":
-        o2 = parse_odds2t(get(f"{BASE}/odds2tf?{q}"))
-        odds.update({f"e{c}": o2.get(c) for c in COMBOS2})
+    o3f = parse_odds3f(get(f"{BASE}/odds3f?{q}"))
+    odds.update({f"f{c}": o3f.get(c) for c in COMBOS3F})
     return before, odds
 
 
@@ -283,9 +294,9 @@ if __name__ == "__main__":
         hd, jcd, rno = sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
         b, o = fetch_race(hd, jcd, rno, "pre")
         print(b)
-        print({k: v for k, v in o.items() if k in ("t1-2-3", "t1-3-2", "t2-1-5", "t6-5-4", "e1-2", "e2-1", "e6-5")})
+        print({k: v for k, v in o.items() if k in ("t1-2-3", "t1-3-2", "t2-1-5", "f1=2=3", "f1=3=4", "f4=5=6")})
         print("3T filled:", sum(v is not None for k, v in o.items() if k.startswith("t")), "/ 120")
-        print("2T filled:", sum(v is not None for k, v in o.items() if k.startswith("e")), "/ 30")
+        print("3F filled:", sum(v is not None for k, v in o.items() if k.startswith("f")), "/ 20")
         print("deadlines:", deadlines(hd, jcd))
     elif sys.argv[1] == "loop":
         loop(sys.argv[sys.argv.index("--until") + 1])

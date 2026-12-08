@@ -3,7 +3,7 @@
 data/picks/<YYYYMMDD>.json の各レースについて:
  1. 直前情報（展示タイム・スタート展示）と 3連単/2連単オッズを取得
  2. 事前モデルの勝率を展示で少し補正
- 3. 狙いの艇（target）を1着にした買い目の期待値を計算
+ 3. 狙いの艇（target）を1着にした3連単と、狙いの艇を含む3連複の期待値を計算
     期待値 = 的中確率 × オッズ × 0.9（締切直前の下落を見込んで1割引く）
  4. 期待値 1.1 以上（目標の回収率110%）の買い目があれば最終予想、無ければ「見送り」を通知
 
@@ -27,7 +27,7 @@ EV_MIN = 1.10      # 目標回収率 110%
 DROP = 0.90        # 締切直前のオッズ下落の見込み
 P_MIN = 0.01       # 的中確率 1% 未満の大穴は買わない
 MAX_3T = 5
-MAX_2T = 2
+MAX_3F = 3
 
 
 def adjust(p: dict[int, float], before: dict) -> tuple[dict[int, float], list[str]]:
@@ -62,8 +62,8 @@ def harville3(p: dict[int, float], a: int, b: int, c: int) -> float:
     return p[a] * p[b] / (1 - p[a]) * p[c] / (1 - p[a] - p[b])
 
 
-def harville2(p: dict[int, float], a: int, b: int) -> float:
-    return p[a] * p[b] / (1 - p[a])
+def trio(p: dict[int, float], a: int, b: int, c: int) -> float:
+    return sum(harville3(p, x, y, z) for x, y, z in permutations((a, b, c)))
 
 
 def decide(race: dict, hd: str) -> str:
@@ -80,19 +80,20 @@ def decide(race: dict, hd: str) -> str:
             continue
         pr = harville3(p, tgt, b, c)
         cands.append(("3連単", f"{tgt}-{b}-{c}", pr, o, pr * o * DROP))
-    for b in range(1, 7):
-        if b == tgt:
-            continue
-        o = odds.get(f"e{tgt}-{b}")
-        if not o:
-            continue
-        pr = harville2(p, tgt, b)
-        cands.append(("2連単", f"{tgt}-{b}", pr, o, pr * o * DROP))
+    others = [w for w in range(1, 7) if w != tgt]
+    for i, b in enumerate(others):
+        for c in others[i + 1:]:
+            a, b2, c2 = sorted((tgt, b, c))
+            o = odds.get(f"f{a}={b2}={c2}")
+            if not o:
+                continue
+            pr = trio(p, a, b2, c2)
+            cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
 
     good3 = sorted([x for x in cands if x[0] == "3連単" and x[4] >= EV_MIN and x[2] >= P_MIN],
                    key=lambda x: -x[4])[:MAX_3T]
-    good2 = sorted([x for x in cands if x[0] == "2連単" and x[4] >= EV_MIN and x[2] >= P_MIN],
-                   key=lambda x: -x[4])[:MAX_2T]
+    goodf = sorted([x for x in cands if x[0] == "3連複" and x[4] >= EV_MIN and x[2] >= P_MIN],
+                   key=lambda x: -x[4])[:MAX_3F]
 
     # 市場が見ている「狙いの艇の1着率」（3連単オッズから逆算）
     inv = {k: 1 / v for k, v in odds.items() if k.startswith("t") and v}
@@ -109,13 +110,13 @@ def decide(race: dict, hd: str) -> str:
     if notes:
         body += "\n" + "\n".join(notes)
 
-    if not good3 and not good2:
+    if not good3 and not goodf:
         best = max((x for x in cands), key=lambda x: x[4], default=None)
         msg = (f"{head}\n{body}\n\n🙅 **見送り**：オッズが下がりすぎ（人気しすぎ）で、買うと損になる判断です。"
                f"\n期待値1.1以上の買い目がありません"
                + (f"（最高でも {best[0]} {best[1]} の期待値 {best[4]:.2f}）" if best else ""))
         return msg
-    lines = [f"{k} {c}　{o:.1f}倍　的中率{pr*100:.1f}%　期待値{ev:.2f}" for k, c, pr, o, ev in good2 + good3]
+    lines = [f"{k} {c}　{o:.1f}倍　的中率{pr*100:.1f}%　期待値{ev:.2f}" for k, c, pr, o, ev in good3 + goodf]
     msg = (f"{head}\n{body}\n\n✅ **最終予想**（期待値1.1以上だけ）\n" + "\n".join(lines) +
            "\n※期待値＝的中率×オッズ×0.9（直前の下落を見込み）。各100円均等の想定")
     return msg
