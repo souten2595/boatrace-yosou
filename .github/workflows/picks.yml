@@ -1,0 +1,35 @@
+name: picks-notify
+# data/picks/<日付>.json のレースについて、締切5分前ごろに最終予想を Discord へ
+on:
+  schedule:
+    - cron: "30 1 * * *"   # 10:30 JST 〜 14:30
+    - cron: "20 5 * * *"   # 14:20 JST 〜 17:30
+    - cron: "20 9 * * *"   # 18:20 JST 〜 23:59（ナイター用）
+  workflow_dispatch:
+    inputs:
+      mode: {description: "loop か test", required: true, default: "test"}
+      until: {description: "loop の終了時刻 HH:MM", required: false, default: "17:30"}
+jobs:
+  picks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    concurrency: {group: picks, cancel-in-progress: false}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r requirements.txt
+      - name: Run
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [ "${{ inputs.mode }}" = "test" ]; then
+            python -m boatdata.picks test 20261208 13 12
+            exit 0
+          fi
+          u="${{ inputs.until }}"
+          if [ -z "$u" ]; then
+            h=$(TZ=Asia/Tokyo date +%H)
+            if [ $h -lt 14 ]; then u=14:30; elif [ $h -lt 18 ]; then u=17:30; else u=23:59; fi
+          fi
+          python -m boatdata.picks loop --until $u
