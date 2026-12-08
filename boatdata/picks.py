@@ -151,7 +151,7 @@ def make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st):
         inner = [k for k in valid if course[k] in (2, 3, 4)]
         fastest = min(inner, key=valid.get) if inner else None
         gap = valid[1] - valid[fastest] if fastest else 0
-        if fastest and gap >= 0.05:
+        if fastest and gap >= 0.04:
             c = course[fastest]
             follow = min([k for k in valid if course[k] == c + 1], default=None)
             txt = f"展開は、{c}コースの{fastest}号艇がスタートで先手を取り、1マークは攻める形"
