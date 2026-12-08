@@ -93,62 +93,91 @@ def decide(race: dict, hd: str) -> str:
         cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
 
     msg_plan = plan_message(cands, p, force=race.get('force', False))
-    view_reasons, view = make_view(p0, p, before, tgt, nm, notes, msg_plan)
-    marks = ["◎", "○", "▲", "△"]
-    order = sorted(p, key=p.get, reverse=True)[:4]
-    mk = "\n".join(f"{m} {w} {nm.get(w, '')}　{p[w]*100:.0f}%" for m, w in zip(marks, order))
+    view = make_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}))
     tag = "🔎 全レース検索でヒット\n" if not tgt else ""
-    title = f"🚤 **{JCD[jcd]}{rno}R {race.get('race_name','')}**｜{race['deadline']}締切"
-    bar = "━━━━━━━━━━━━"
-    parts = [tag + title, bar, "**【印】**（数字は1着率）", mk, "", "**【根拠】**"]
-    parts += [f"✔ {r}" for r in view_reasons]
-    parts += ["", "**【見解】**", view, "", msg_plan, bar]
-    msg = "\n".join(parts)
+    head = f"{tag}🚤 {JCD[jcd]}{rno}R（{race['deadline']}締切）{race.get('race_name','')}"
+    if tgt:
+        head += f"\n狙い：{tgt}号艇 {nm.get(tgt,'')}\nクロの1着率 {p0[tgt]*100:.0f}%→展示補正後 {p[tgt]*100:.0f}%"
+    msg = f"{head}\n\n📝 **クロの見解**\n{view}\n\n{msg_plan}"
     if race.get("only_buy") and "✅" not in msg_plan:
         return ""      # 全レース検索は条件を満たしたときだけ通知
     return msg
 
 
-def make_view(p0, p, before, tgt, nm, notes, plan_text):
-    """SNS向け：根拠の箇条書き（最大4つ）と、2文の見解を返す."""
-    reasons = []
-    st = {w: before.get(f"ex_st{w}") for w in range(1, 7) if before.get(f"ex_st{w}") is not None}
-    if st:
-        fast = min(st, key=lambda w: abs(st[w]))
-        if 1 in st and fast != 1 and abs(st[1]) - abs(st[fast]) >= 0.05:
-            reasons.append(f"スタート展示｜{fast}号艇が最速{abs(st[fast]):.2f}、1号艇より{abs(st[1]) - abs(st[fast]):.2f}秒早い")
-        elif 1 in st and fast == 1:
-            reasons.append(f"スタート展示｜1号艇が最速{abs(st[1]):.2f}、インは盤石の構え")
-        else:
-            reasons.append(f"スタート展示｜{fast}号艇が最速{abs(st[fast]):.2f}")
-    tj = {w: before.get(f"tenji{w}") for w in range(1, 7) if before.get(f"tenji{w}")}
-    if tj:
-        best = min(tj, key=tj.get)
-        reasons.append(f"展示タイム｜{best}号艇が一番{tj[best]:.2f}、足は上位")
-    for n in notes:
-        reasons.append("進入｜" + n.replace("⚠ 展示で進入が変化：", "") + "の可能性")
-    wind, wave = before.get("wind"), before.get("wave")
-    if wind is not None:
-        wtxt = f"風{wind:.0f}m・波{wave:.0f}cm" if wave is not None else f"風{wind:.0f}m"
-        if wind >= 5:
-            reasons.append(f"水面｜{wtxt}、強風でターンが流れやすく荒れ注意")
-        elif wind <= 2:
-            reasons.append(f"水面｜{wtxt}、穏やかで実力どおりの決着になりやすい")
-        else:
-            reasons.append(f"水面｜{wtxt}、影響は小さめ")
-    reasons = reasons[:4]
+def _race_st(ex, avg):
+    """展示STと普段の本番平均STから、本番STを推定（展示は踏み込み気味・控えめが出るので平均に寄せる）."""
+    if ex is None and avg is None:
+        return None
+    if ex is None:
+        return avg
+    ex = abs(ex)
+    return round(0.5 * ex + 0.5 * avg, 2) if avg else ex
 
+
+def make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st):
+    """文章の最終見解：本命と狙い／展示と本番のつながり／予想されるレース展開／水面／判断."""
+    out = []
+    avg = {int(k): v for k, v in (avg_st or {}).items() if v}
+    ex = {w: before.get(f"ex_st{w}") for w in range(1, 7)}
+    course = {w: before.get(f"ex_course{w}") or w for w in range(1, 7)}
+    rst = {w: _race_st(ex[w], avg.get(w)) for w in range(1, 7)}
     fav = max(p, key=p.get)
-    s1 = f"軸は{fav}号艇{nm.get(fav, '')}。"
-    if tgt and tgt != fav:
-        d = (p[tgt] - p0[tgt]) * 100
-        trend = "展示で評価アップ" if d >= 1 else ("展示で評価ダウン" if d <= -1 else "")
-        s1 += f"相手筆頭は{tgt}号艇{nm.get(tgt, '')}" + (f"（{trend}）" if trend else "") + "。"
-    if "✅" in plan_text:
-        s2 = "オッズとの釣り合いも取れていて、勝負できるレース。"
-    else:
-        s2 = "ただ人気が集まりすぎていて、買うと損になる。見送り。"
-    return reasons, s1 + s2
+    out.append(f"本命は{fav}号艇{nm.get(fav, '')}（1着率{p[fav]*100:.0f}%）。")
+
+    # 展示と本番のつながり（狙いの艇、狙いが無ければ本命）
+    w = tgt or fav
+    if ex.get(w) is not None:
+        e = abs(ex[w])
+        line = f"{w}号艇{nm.get(w, '')}は展示ST{e:.2f}"
+        if ex[w] < 0:
+            line += "（フライング）"
+        if avg.get(w):
+            a = avg[w]
+            if e <= a - 0.04:
+                line += f"。{course[w]}コースの本番平均{a:.2f}より踏み込めていて、本番も{rst[w]:.2f}前後の好スタートが見込める"
+            elif e >= a + 0.04:
+                line += f"。本番平均{a:.2f}より遅く、展示は様子見。本番は{rst[w]:.2f}前後まで上げてくる想定"
+            else:
+                line += f"で、本番平均{a:.2f}とほぼ同じ。いつもどおりのスタートが期待できる"
+        tj = {k: before.get(f"tenji{k}") for k in range(1, 7) if before.get(f"tenji{k}")}
+        if tj and w in tj:
+            rank = sorted(tj, key=tj.get).index(w) + 1
+            line += f"。展示タイムは{rank}番手（{tj[w]:.2f}）" + ("で足も上位" if rank <= 2 else ("で足は見劣り" if rank >= 5 else ""))
+        out.append(line + "。")
+
+    # 予想されるレース展開
+    valid = {k: v for k, v in rst.items() if v is not None}
+    if 1 in valid and len(valid) >= 4:
+        inner = [k for k in valid if course[k] in (2, 3, 4)]
+        fastest = min(inner, key=valid.get) if inner else None
+        gap = valid[1] - valid[fastest] if fastest else 0
+        if fastest and gap >= 0.05:
+            c = course[fastest]
+            follow = min([k for k in valid if course[k] == c + 1], default=None)
+            txt = f"展開は、{c}コースの{fastest}号艇がスタートで先手を取り、1マークは攻める形"
+            if c >= 3:
+                txt += f"。まくりなら外の{follow}号艇が続き、まくり差しなら1号艇が残る" if follow else "。まくり差しなら1号艇が残る"
+            else:
+                txt += "。差しが届けば2コース頭、届かなければ1号艇の逃げ"
+            out.append(txt + "。")
+        elif gap <= -0.03 or not fastest:
+            out.append("展開は、1号艇がスタートで先手を取って先マイ。逃げが本線で、2着は差し・まくり差しの争い。")
+        else:
+            out.append(f"展開は、スタートはほぼ横一線。1号艇の逃げが本線で、{fastest}号艇のまくり差しが対抗。")
+    for n in notes:
+        out.append(n.replace("⚠ ", "") + "で、展開が変わる可能性あり。")
+
+    wind = before.get("wind")
+    if wind is not None:
+        if wind >= 5:
+            out.append(f"風{wind:.0f}mと強く、ターンが流れて荒れやすい。")
+        elif wind <= 2:
+            out.append(f"風{wind:.0f}mで水面は穏やか、実力どおりの決着になりやすい。")
+        else:
+            out.append(f"風{wind:.0f}mで影響は小さめ。")
+    out.append("オッズとの釣り合いも取れていて、買いの判断。" if "✅" in plan_text
+               else "ただし人気が集まりすぎていて、買うと損になるので見送り。")
+    return "".join(out)
 
 
 # ---------------------------------------------------------------- 買い方（オーナーの方針）
@@ -194,24 +223,22 @@ def plan_message(cands, p, force=False):
         best = max(ok, key=lambda x: x["syn_d"] * x["hit"])
         st = _stakes(best["sel"])
         pays = [int(s * o) for (_, _, _, o, _), s in zip(best["sel"], st)]
-        lines.append(f"✅ **【買い目】{best['kind']} {len(best['sel'])}点｜{sum(st):,}円**")
-        lines.append(f"的中率 約{best['hit']*100:.0f}%｜合成オッズ {best['syn']:.1f}倍｜払戻 {min(pays):,}〜{max(pays):,}円")
-        groups = {}
-        for (k, c, pr, o, ev), s in zip(best["sel"], st):
-            groups.setdefault(s, []).append(c)
-        for s in sorted(groups, reverse=True):
-            lines.append(f"{s:,}円　" + "、".join(groups[s]))
+        lines.append(f"✅ **買い**：{best['kind']} {len(best['sel'])}点・計{sum(st):,}円")
+        lines.append(f"的中率 約{best['hit']*100:.0f}%／合成オッズ {best['syn']:.1f}倍")
+        lines.append(f"当たったときの払戻：約{min(pays):,}円〜{max(pays):,}円")
+        for (k, c, pr, o, ev), s in sorted(zip(best["sel"], st), key=lambda z: -z[1]):
+            lines.append(f"・{c}　{o:.1f}倍　{s:,}円")
     else:
-        lines.append("🙅 **【見送り】オッズが下がりすぎ**")
+        lines.append("🙅 **見送り**：オッズが下がりすぎで、買うと損になる判断です")
         for x in plans:
-            lines.append(f"{x['kind']}：的中率{x['hit']*100:.0f}%の組で合成{x['syn_d']:.1f}倍（4倍に届かず）")
+            lines.append(f"（{x['kind']}：的中率{x['hit']*100:.0f}%の組で合成オッズ{x['syn_d']:.1f}倍、4倍に届かず）")
     chosen = {c for x in ok for _, c, _, _, _ in x["sel"]} if ok else set()
     longs = sorted([x for x in cands if x[3] >= LONG_ODDS and x[4] >= LONG_EV and x[2] >= 0.004
                     and x[1] not in chosen], key=lambda x: -x[4])[:3]
     if longs:
-        lines.append("")
-        lines.append("💥 **【大穴】予算外で各100円**")
-        lines.append("、".join(f"{c}（{o:.0f}倍）" for k, c, pr, o, ev in longs))
+        lines.append("\n💥 **大穴の期待あり**：予算を超えても追加で買う価値あり")
+        for k, c, pr, o, ev in longs:
+            lines.append(f"・{k} {c}　{o:.1f}倍　100円")
     return "\n".join(lines)
 
 
@@ -255,8 +282,9 @@ if __name__ == "__main__":
         hd, jcd, rno = sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
         race = {"jcd": jcd, "rno": rno, "deadline": "16:12", "target": 4, "race_name": "ドリーム戦", "force": True,
                 "p": {str(w): v for w, v in zip(range(1, 7), [.40, .13, .14, .22, .07, .04])},
-                "names": {"1": "守屋美穂", "2": "鎌倉涼", "3": "西橋奈未", "4": "三浦永理", "5": "大山千広", "6": "武井莉里佳"}}
-        msg = "🧪【見本】12/8 尼崎12Rのデータで、条件を満たしたと仮定したサンプル\n\n" + decide(race, hd)
+                "names": {"1": "守屋美穂", "2": "鎌倉涼", "3": "西橋奈未", "4": "三浦永理", "5": "大山千広", "6": "武井莉里佳"},
+                "st": {"1": 0.13, "2": 0.15, "3": 0.15, "4": 0.15, "5": 0.16, "6": 0.17}}
+        msg = "🧪【見本】12/8 尼崎12Rのデータで、条件を満たしたと仮定したサンプル（平均STは仮の値）\n\n" + decide(race, hd)
         send(msg); print(msg)
     elif sys.argv[1] == "test":
         hd, jcd, rno = sys.argv[2], int(sys.argv[3]), int(sys.argv[4])

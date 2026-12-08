@@ -37,7 +37,8 @@ def main(hd: str):
         return {"jcd": int(g.jcd.iloc[0]), "rno": int(g.rno.iloc[0]), "deadline": str(g.deadline.iloc[0]),
                 "race_name": str(g.race_name.iloc[0]), "target": target,
                 "p": {str(int(w)): round(float(p), 4) for w, p in zip(g.waku, g.p)},
-                "names": {str(int(w)): str(names.get(int(tb), "")) for w, tb in zip(g.waku, g.toban)}}
+                "names": {str(int(w)): str(names.get(int(tb), "")) for w, tb in zip(g.waku, g.toban)},
+                "st": {str(int(w)): (round(float(v), 3) if pd.notna(v) else None) for w, v in zip(g.waku, g.c_st)}}
 
     allr, outer = [], []
     for _, g in t.sort_values("waku").groupby(["jcd", "rno"]):
