@@ -1,0 +1,52 @@
+name: collect-history
+# 過去データ（番組表・競走成績）の収集。
+# - 手動実行: 期間を指定して収集
+# - 毎朝: 前日分を追加
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "開始日 (YYYY-MM-DD)"
+        required: true
+      end:
+        description: "終了日 (YYYY-MM-DD)"
+        required: true
+  schedule:
+    - cron: "17 0 * * *"   # 毎日 09:17 JST に前日分
+permissions:
+  contents: write
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lhasa
+      - run: pip install -q -r requirements.txt
+      - name: Decide range
+        id: r
+        run: |
+          if [ -n "${{ inputs.start }}" ]; then
+            echo "start=${{ inputs.start }}" >> $GITHUB_OUTPUT
+            echo "end=${{ inputs.end }}" >> $GITHUB_OUTPUT
+          else
+            y=$(TZ=Asia/Tokyo date -d yesterday +%F)
+            echo "start=$y" >> $GITHUB_OUTPUT; echo "end=$y" >> $GITHUB_OUTPUT
+          fi
+      - name: Collect
+        run: python -m boatdata.collect ${{ steps.r.outputs.start }} ${{ steps.r.outputs.end }}
+      - name: Commit data
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet && exit 0
+          git commit -m "data: ${{ steps.r.outputs.start }}〜${{ steps.r.outputs.end }}"
+          git pull --rebase -q && git push
