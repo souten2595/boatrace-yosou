@@ -1,0 +1,31 @@
+name: backfill-before
+# 過去レースの展示データを夜間に少しずつ集める（新しい日から順に）
+on:
+  schedule:
+    - cron: "30 15 * * *"   # 00:30 JST 〜 03:58
+    - cron: "30 19 * * *"   # 04:30 JST 〜 07:30（04:00〜04:30 は公式のメンテ時間帯なので休む）
+  workflow_dispatch:
+    inputs:
+      limit: {description: "動作確認：取得するレース数", required: false, default: "3"}
+permissions:
+  contents: write
+concurrency:
+  group: backfill
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r requirements.txt
+      - name: Backfill
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "${{ inputs.limit }}" ]; then python -m boatdata.backfill_before --limit ${{ inputs.limit }}; exit 0; fi
+          h=$(TZ=Asia/Tokyo date +%H)
+          if [ $h -lt 4 ]; then u=03:58; else u=07:30; fi
+          python -m boatdata.backfill_before --until $u
