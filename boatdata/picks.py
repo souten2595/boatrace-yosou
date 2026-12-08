@@ -106,20 +106,52 @@ def decide(race: dict, hd: str) -> str:
         top = sorted(p, key=p.get, reverse=True)[:3]
         head = (f"🔎 {JCD[jcd]}{rno}R（{race['deadline']}締切）{race.get('race_name','')}　※全レース検索で条件クリア\n"
                 "クロの1着率 " + "／".join(f"{w}号艇{nm.get(w,'')} {p[w]*100:.0f}%" for w in top))
-    tj = [f"{w}:{before.get(f'tenji{w}')}" for w in range(1, 7)]
-    ex = [f"{w}号艇{before.get(f'ex_course{w}')}C {before.get(f'ex_st{w}')}" for w in range(1, 7)]
-    body = "展示タイム " + " ".join(tj) + "\nスタート展示 " + "／".join(ex)
-    wind, wave = before.get("wind"), before.get("wave")
-    if wind is not None:
-        w = f"風 {wind:.0f}m／波 {wave:.0f}cm" if wave is not None else f"風 {wind:.0f}m"
-        if wind >= 5:
-            w += "　⚠ 強風：ターンが流れやすく荒れ注意（1コースの1着率は5m以上で約51%、7m以上で約47%）"
-        body += "\n" + w
-    if notes:
-        body += "\n" + "\n".join(notes)
+    view = make_view(p0, p, before, tgt, nm, notes, msg_plan)
     if race.get("only_buy") and "✅" not in msg_plan:
         return ""      # 全レース検索は条件を満たしたときだけ通知
-    return f"{head}\n{body}\n\n{msg_plan}"
+    return f"{head}\n\n📝 **クロの見解**\n{view}\n\n{msg_plan}"
+
+
+def make_view(p0, p, before, tgt, nm, notes, plan_text) -> str:
+    """展示・風・確率から、文章の最終見解を作る."""
+    out = []
+    fav = max(p, key=p.get)
+    out.append(f"本命は{fav}号艇{nm.get(fav, '')}（1着率{p[fav]*100:.0f}%）。")
+    if tgt and tgt != fav:
+        d = (p[tgt] - p0[tgt]) * 100
+        trend = "展示で評価を上げた" if d >= 1 else ("展示で評価を下げた" if d <= -1 else "展示後も評価は変わらず")
+        out.append(f"狙いの{tgt}号艇{nm.get(tgt, '')}は1着率{p[tgt]*100:.0f}%で、{trend}。")
+    tj = {w: before.get(f"tenji{w}") for w in range(1, 7) if before.get(f"tenji{w}")}
+    if tj:
+        best = min(tj, key=tj.get)
+        out.append(f"展示タイムは{best}号艇{nm.get(best, '')}が一番（{tj[best]:.2f}）。")
+    st = {w: before.get(f"ex_st{w}") for w in range(1, 7) if before.get(f"ex_st{w}") is not None}
+    if st:
+        fast = min(st, key=lambda w: abs(st[w]))
+        txt = f"スタート展示は{fast}号艇が最速（{abs(st[fast]):.2f}）"
+        if 1 in st and fast != 1 and abs(st[1]) - abs(st[fast]) >= 0.05:
+            txt += f"で、1号艇より{abs(st[1]) - abs(st[fast]):.2f}秒早い。外から攻める形が作れそう"
+        elif 1 in st and fast == 1:
+            txt += "で、1号艇がしっかり踏み込めている。イン有利"
+        out.append(txt + "。")
+        flying = [w for w, v in st.items() if v < 0]
+        if flying:
+            out.append("展示でフライング：" + "・".join(f"{w}号艇" for w in flying) + "（本番では控える可能性）。")
+    for n in notes:
+        out.append(n.replace("⚠ ", "") + "。")
+    wind = before.get("wind")
+    if wind is not None:
+        if wind >= 5:
+            out.append(f"風{wind:.0f}mと強く、ターンが流れて荒れやすい。")
+        elif wind <= 2:
+            out.append(f"風{wind:.0f}mで水面は穏やか。実力どおりの決着になりやすい。")
+        else:
+            out.append(f"風{wind:.0f}mで、影響は小さめ。")
+    if "✅" in plan_text:
+        out.append("オッズとの釣り合いも取れていて、条件どおり買いの判断。")
+    elif "🙅" in plan_text:
+        out.append("ただし人気が集まりすぎていて、条件に届かないので見送り。")
+    return "".join(out)
 
 
 # ---------------------------------------------------------------- 買い方（オーナーの方針）
@@ -169,7 +201,7 @@ def plan_message(cands, p, force=False):
         pays = [int(s * o) for (_, _, _, o, _), s in zip(best["sel"], st)]
         lines.append(f"当たったときの払戻：最低 約{min(pays):,}円〜最高 約{max(pays):,}円（100円単位なので均等にはなりません）")
         for ((k, c, pr, o, ev), s), pay in sorted(zip(zip(best["sel"], st), pays), key=lambda z: -z[0][1]):
-            lines.append(f"・{c}　{o:.1f}倍　{s:,}円（当たれば約{pay:,}円）")
+            lines.append(f"・{c}　{o:.1f}倍　{s:,}円")
     else:
         lines.append("🙅 **見送り**：オッズが下がりすぎで、買うと損になる判断です")
         for x in plans:
