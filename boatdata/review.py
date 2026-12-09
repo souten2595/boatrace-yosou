@@ -27,6 +27,7 @@ from .notify import send
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "review" / "daily"
 SEND = False   # 答え合わせを Discord に送るか
+START = "20261210"   # 累計はこの日から（2026-12-10 オーナー指定「昨日までは反映させず今日から」）
 BUCKETS = [(0, 10, "〜10倍"), (10, 30, "10〜30倍"), (30, 100, "30〜100倍"), (100, 1e9, "100倍〜")]
 
 
@@ -225,6 +226,8 @@ def message(d: str, s: dict) -> str:
     tot = {"cur": [0, 0, 0], "rel": [0, 0, 0]}
     alldr = []
     for f in sorted(OUT.glob("*.json")):
+        if f.stem < START:
+            continue
         y = json.loads(f.read_text())
         for rule in tot:
             tot[rule][0] += y[rule]["races"]; tot[rule][1] += y[rule]["spent"]; tot[rule][2] += y[rule]["back"]
@@ -326,10 +329,12 @@ def nightly(d: str) -> str:
         L.append(ln)
     tot = [0, 0, 0]
     for g in sorted(OUT.glob("*.json")):
+        if g.stem < START:
+            continue
         z = json.loads(g.read_text())["rel"]
         tot[0] += z["races"]; tot[1] += z["spent"]; tot[2] += z["back"]
     if tot[1]:
-        L.append(f"累計（今の条件）：{tot[0]}レース・回収率 {tot[2] / tot[1] * 100:.0f}%")
+        L.append(f"累計（今の条件・{START[4:6]}/{START[6:]}から）：{tot[0]}レース・回収率 {tot[2] / tot[1] * 100:.0f}%")
     return "\n".join(L)
 
 
