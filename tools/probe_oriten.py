@@ -40,27 +40,24 @@ def show(name, u, links=False):
 
 
 T = [
-    ("尼崎 最近", "https://www.boatrace-amagasaki.jp/modules/yosou/group-cyokuzen.php?day=20261202&race=1&kind=2&if=1"),
-    ("尼崎 2023", "https://www.boatrace-amagasaki.jp/modules/yosou/group-cyokuzen.php?day=20230106&race=1&kind=2&if=1"),
-    ("下関 最近", "https://www.boatrace-shimonoseki.jp/modules/yosou/group-cyokuzen.php?day=20261205&race=1&kind=2&if=1"),
-    ("下関 2023", "https://www.boatrace-shimonoseki.jp/modules/yosou/group-cyokuzen.php?day=20230101&race=1&kind=2&if=1"),
-    ("若松 最近", "https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20261205&race=1&kind=2&if=1"),
-    ("若松 2023", "https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20230101&race=1&kind=2&if=1"),
-    ("大村 最近", "https://omurakyotei.jp/yosou/sp/syussou/?day=20261207&race=01"),
-    ("大村 2023", "https://omurakyotei.jp/yosou/sp/syussou/?day=20230101&race=01"),
-    ("桐生 day", "https://www.kiryu-kyotei.com/sp/?page=yosou-cyokuzen&race=1&day=20261202"),
+    ("尼崎 2022", "https://www.boatrace-amagasaki.jp/modules/yosou/group-cyokuzen.php?day=20220105&race=1&kind=2&if=1"),
+    ("下関 2022", "https://www.boatrace-shimonoseki.jp/modules/yosou/group-cyokuzen.php?day=20220104&race=1&kind=2&if=1"),
+    ("大村 2022", "https://omurakyotei.jp/yosou/sp/syussou/?day=20220104&race=01"),
+    ("若松 2025", "https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20250101&race=1&kind=2&if=1"),
+    ("若松 2024", "https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20240105&race=1&kind=2&if=1"),
+    ("若松 2023b", "https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20230105&race=1&kind=2&if=1"),
+    ("桐生 最近", "https://www.kiryu-kyotei.com/modules/yosou/group-cyokuzen.php?day=20261202&race=1&kind=2&if=1"),
+    ("桐生 2023", "https://www.kiryu-kyotei.com/modules/yosou/group-cyokuzen.php?day=20230102&race=1&kind=2&if=1"),
 ]
 for n, u in T:
     show(n, u)
-for n, u in [("住之江 top", "https://www.boatrace-suminoe.jp/"), ("蒲郡 top", "https://www.gamagori-kyotei.com/"),
-             ("丸亀 top", "https://www.marugameboat.jp/"), ("桐生 top", "https://www.kiryu-kyotei.com/")]:
-    show(n, u, links=True)
-for n, u in [("丸亀 0502", "https://www.marugameboat.jp/asp/kyogi/15/pc/yoso0502.htm"),
-             ("住之江 0501", "https://www.boatrace-suminoe.jp/asp/kyogi/12/sp/yoso0501.htm")]:
-    show(n, u, links=True)
-# robots.txt
-for d in ("www.boatrace-amagasaki.jp", "www.wmb.jp", "omurakyotei.jp", "www.boatrace-suminoe.jp",
-          "www.gamagori-kyotei.com", "www.marugameboat.jp", "www.kiryu-kyotei.com", "www.boatrace-shimonoseki.jp"):
-    st, h = get(f"https://{d}/robots.txt")
-    print(f"\n--- robots {d} {st}\n{h[:400]}")
-    time.sleep(1)
+st, h = get("https://www.kiryu-kyotei.com/modules/yosou/?mode=cyokuzen")
+print("\n===== 桐生 cyokuzen", st, len(h)); print(re.findall(r"[\w./?=&-]*cyokuzen[\w./?=&%-]*", h)[:20]); time.sleep(3)
+for n, u in [("住之江 sp0501", "https://www.boatrace-suminoe.jp/asp/kyogi/12/sp/yoso0501.htm"),
+             ("丸亀 pc0502", "https://www.marugameboat.jp/asp/kyogi/15/pc/yoso0502.htm"),
+             ("蒲郡 top", "https://www.gamagori-kyotei.com/")]:
+    st, h = get(u)
+    print(f"\n===== {n} {st} {len(h)}")
+    print(sorted(set(re.findall(r"""(?:href|src|action|url)\s*[=:]\s*["']([^"']+)["']""", h)))[:80])
+    print([m for m in re.findall(r"[\w./?=&-]*(?:yoso|cyoku|tenji|kyogi)[\w./?=&%-]*", h)][:40])
+    time.sleep(3)
