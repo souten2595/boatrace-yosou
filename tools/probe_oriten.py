@@ -39,25 +39,23 @@ def show(name, u, links=False):
     time.sleep(3)
 
 
-T = [
-    ("尼崎 2022", "https://www.boatrace-amagasaki.jp/modules/yosou/group-cyokuzen.php?day=20220105&race=1&kind=2&if=1"),
-    ("下関 2022", "https://www.boatrace-shimonoseki.jp/modules/yosou/group-cyokuzen.php?day=20220104&race=1&kind=2&if=1"),
-    ("大村 2022", "https://omurakyotei.jp/yosou/sp/syussou/?day=20220104&race=01"),
-    ("若松 2025", "https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20250101&race=1&kind=2&if=1"),
-    ("若松 2024", "https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20240105&race=1&kind=2&if=1"),
-    ("若松 2023b", "https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20230105&race=1&kind=2&if=1"),
-    ("桐生 最近", "https://www.kiryu-kyotei.com/modules/yosou/group-cyokuzen.php?day=20261202&race=1&kind=2&if=1"),
-    ("桐生 2023", "https://www.kiryu-kyotei.com/modules/yosou/group-cyokuzen.php?day=20230102&race=1&kind=2&if=1"),
-]
-for n, u in T:
-    show(n, u)
-st, h = get("https://www.kiryu-kyotei.com/modules/yosou/?mode=cyokuzen")
-print("\n===== 桐生 cyokuzen", st, len(h)); print(re.findall(r"[\w./?=&-]*cyokuzen[\w./?=&%-]*", h)[:20]); time.sleep(3)
-for n, u in [("住之江 sp0501", "https://www.boatrace-suminoe.jp/asp/kyogi/12/sp/yoso0501.htm"),
-             ("丸亀 pc0502", "https://www.marugameboat.jp/asp/kyogi/15/pc/yoso0502.htm"),
-             ("蒲郡 top", "https://www.gamagori-kyotei.com/")]:
+def dump(name, u):
     st, h = get(u)
-    print(f"\n===== {n} {st} {len(h)}")
-    print(sorted(set(re.findall(r"""(?:href|src|action|url)\s*[=:]\s*["']([^"']+)["']""", h)))[:80])
-    print([m for m in re.findall(r"[\w./?=&-]*(?:yoso|cyoku|tenji|kyogi)[\w./?=&%-]*", h)][:40])
+    s = BeautifulSoup(h, "html.parser")
+    print(f"\n===== {name} {st}")
+    for i, t in enumerate(s.select("table")):
+        txt = t.get_text(" ", strip=True)
+        if not re.search("一周|周回", txt):
+            continue
+        print(f"--- table#{i} class={t.get('class')} parent={t.parent.get('class')}")
+        for r in t.select("tr")[:5]:
+            cells = r.find_all(["th", "td"], recursive=False)
+            print("   ", len(cells), [ (c.name, c.get("colspan"), c.get("rowspan"), c.get_text(" ", strip=True)[:14]) for c in cells])
     time.sleep(3)
+
+
+for n, u in [("尼崎", "https://www.boatrace-amagasaki.jp/modules/yosou/group-cyokuzen.php?day=20261202&race=1&kind=2&if=1"),
+             ("下関", "https://www.boatrace-shimonoseki.jp/modules/yosou/group-cyokuzen.php?day=20261205&race=1&kind=2&if=1"),
+             ("若松", "https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20261205&race=1&kind=2&if=1"),
+             ("大村", "https://omurakyotei.jp/yosou/sp/syussou/?day=20261207&race=01")]:
+    dump(n, u)
