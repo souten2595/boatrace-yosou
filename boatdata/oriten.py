@@ -37,8 +37,45 @@ UA = {"User-Agent": "Mozilla/5.0 (boatrace-yosou personal research)"}
 
 GROUP = {13: "https://www.boatrace-amagasaki.jp", 19: "https://www.boatrace-shimonoseki.jp", 20: "https://www.wmb.jp"}
 START = {13: "2022-01-01", 19: "2022-01-01", 20: "2024-06-01", 24: "2022-01-01"}  # これより前は残っていない
-LABELS = {"枠": "waku", "一周": "lap", "まわり足": "mawari", "回り足": "mawari", "直線": "choku",
+LABELS = {"展示": "tenji", "半周": "lap", "枠": "waku", "一周": "lap", "まわり足": "mawari", "回り足": "mawari", "直線": "choku",
           "展示タイム": "tenji", "チルト": "tilt", "ST": "ex_st"}
+
+
+# その日の分しか載っていない場（最終レース後にその日の全レースを記録）
+TODAY = {
+    15: lambda r: f"https://www.marugameboat.jp/asp/kyogi/15/pc/yoso05{r:02d}.htm",
+    12: lambda r: f"https://www.boatrace-suminoe.jp/asp/kyogi/12/pc/yoso05{r:02d}.htm",
+    1: lambda r: f"https://www.kiryu-kyotei.com/sp/?page=yosou-cyokuzen&race={r}",
+    7: lambda r: f"https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/tenji/tenji.htm?race={r}",
+}
+
+
+def today_run():
+    """今日開催している「当日のみ」の場について、1〜12Rを記録する（夜の最終レース後に実行）."""
+    hd = live.now().strftime("%Y%m%d")
+    d = f"{hd[:4]}-{hd[4:6]}-{hd[6:]}"
+    prog = ROOT / "data" / "program" / f"{hd}.parquet"
+    venues = sorted(set(pd.read_parquet(prog, columns=["jcd"])["jcd"].astype(int))) if prog.exists() else []
+    rows = []
+    for j in [v for v in TODAY if v in venues]:
+        got = 0
+        for r in range(1, 13):
+            rec = {"date": d, "jcd": j, "rno": r, "ok": False}
+            try:
+                h = get(TODAY[j](r))
+                for b in parse(h):
+                    w = b.pop("waku")
+                    rec.update({f"{k}{w}": v for k, v in b.items()})
+                rec["ok"] = any(rec.get(f"lap{w}") is not None or rec.get(f"mawari{w}") is not None for w in range(1, 7))
+                if not rec["ok"] and r == 1:
+                    print("no table", j, re.sub(r"\s+", " ", BeautifulSoup(h, "html.parser").get_text(" "))[:400], flush=True)
+            except Exception as e:  # noqa: BLE001
+                print("error", j, r, type(e).__name__, flush=True)
+            got += rec["ok"]
+            rows.append(rec)
+            time.sleep(WAIT * 2)
+        print("venue", j, "ok", got, flush=True)
+    save([x for x in rows if x["ok"]])
 
 
 def url(jcd: int, ymd: str, rno: int) -> str:
@@ -78,6 +115,7 @@ def parse(h: str) -> list[dict]:
             continue
         labels = []
         sub = [c.get_text(" ", strip=True) for c in heads[1].find_all("th")] if len(heads) > 1 else []
+        sub = [x for x in sub if x != "調整"]      # 調整は体重の下の段（データも別の行）
         for c in heads[0].find_all("th", recursive=False):
             span = int(c.get("colspan") or 1)
             txt = c.get_text("", strip=True).replace(" ", "")
@@ -160,7 +198,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--until", default=None)
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--today", action="store_true")
     a = ap.parse_args()
+    if a.today:
+        today_run(); return
     end = None
     if a.until:
         h, m = map(int, a.until.split(":"))

@@ -1,0 +1,21 @@
+name: oriten-today
+# その日の分しかページが無い場（丸亀・住之江・桐生・蒲郡）のオリジナル展示を、最終レース後にまとめて記録
+on:
+  schedule:
+    - cron: "50 12 * * *"   # 21:50 JST
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r requirements.txt
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python -m boatdata.oriten --today
