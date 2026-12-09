@@ -8,7 +8,7 @@ data/picks/<YYYYMMDD>.json の各レースについて:
     - その組の合成オッズ（締切直前の下落 1割引き込み）が 4倍以上なら「買い」、届かなければ「見送り」
     - 配分は合成オッズの考え方（オッズに反比例、100円単位）
     - 期待値の高い大穴があれば、予算を超えても追加をすすめる
-    候補は 狙いの艇が1着か2着の3連単、狙いの艇を含む3連複
+    候補は 狙いの艇が1着か2着の3連単（2026-12-09 夜からオーナー指定で3連単のみ。3連複はオッズ変動が激しいためやめた）
 
 使い方: python -m boatdata.picks loop --until 15:00
        python -m boatdata.picks test 20261208 13 12   （送らずに表示だけ）
@@ -139,7 +139,7 @@ def decide(race: dict, hd: str) -> str:
             continue
         pr = tt.get((a, b, c), 0.0)
         cands.append(("3連単", f"{a}-{b}-{c}", pr, o, pr * o * DROP))
-    trios = ([tuple(sorted((tgt, b, c))) for i, b in enumerate([w for w in range(1, 7) if w != tgt])
+    trios = [] if "3連複" not in KINDS else ([tuple(sorted((tgt, b, c))) for i, b in enumerate([w for w in range(1, 7) if w != tgt])
               for c in [w for w in range(1, 7) if w != tgt][i + 1:]] if tgt else
              [(a, b, c) for a in range(1, 7) for b in range(a + 1, 7) for c in range(b + 1, 7)])
     for a, b2, c2 in trios:
@@ -438,6 +438,7 @@ def _stakes(sel):
     return st
 
 
+KINDS = ("3連単",)          # 買い目に使う券種（2026-12-09 夜から3連単のみ。オーナー指定）
 RELAX_DATES = {"20261209"}   # 緩和した条件で通知する日（オーナー指定 2026-12-09：当日のみ）
 RELAX_HIT_MIN = 0.25         # 緩和：的中率25%以上
 RELAX_EV_MIN = 1.1           # 緩和：的中率×合成オッズ（下落見込み後）1.1以上 ＝ 今のオッズで約1.22以上
@@ -470,10 +471,10 @@ def _rec(x):
 
 
 def plan_message(cands, p, force=False):
-    plans = [x for x in (plan(cands, "3連単"), plan(cands, "3連複")) if x]
+    plans = [x for x in (plan(cands, k) for k in KINDS) if x]
     ok = [x for x in plans if x["hit"] >= HIT_TARGET * 0.9 and x["syn_d"] >= SYN_MIN]
     rel = []
-    for kind in ("3連単", "3連複"):
+    for kind in KINDS:
         for th in (0.25, 0.30, 0.33, 0.36, 0.40):
             x = plan(cands, kind, th)
             if x and x["hit"] >= RELAX_HIT_MIN and x["hit"] * x["syn_d"] >= RELAX_EV_MIN:
