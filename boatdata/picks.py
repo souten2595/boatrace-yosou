@@ -440,23 +440,30 @@ def _stakes(sel):
 
 KINDS = ("3連単",)          # 買い目に使う券種（2026-12-09 夜から3連単のみ。オーナー指定）
 SHOW_LONGS = False           # 大穴の追加提案（2026-12-09 夜からいったん止める。オーナー指定）
-RELAX_HIT_MIN = 0.25         # 正式な条件（2026-12-09 夜から）：的中率25%以上
-RELAX_EV_MIN = 1.1           # 正式な条件：的中率×合成オッズ（下落見込み後）1.1以上 ＝ 今のオッズで約1.22以上
+RELAX_HIT_MIN = 0.15         # 正式な条件（2026-12-10 から、オーナー指定）：的中率15%以上
+RELAX_EV_MIN = 1.2           # 正式な条件：期待値（予想の確率×100円単位に丸めた配分×下落見込みのオッズ）1.2以上
+OFFICIAL_MAX_N = 10          # 正式な条件：10点まで
 
 
-def plan(cands, kind, target=None):
+def plan(cands, kind, target=None, max_n=None, head=None):
+    """当たりやすい順に買い目を足して、的中率 target に届く組を作る.
+    head を指定すると、その艇の1着の組だけで作る（1号艇以外の1着も候補に出すため）."""
     target = target or HIT_TARGET
-    pool = sorted([x for x in cands if x[0] == kind], key=lambda x: -x[2])  # 当たりやすい順
+    max_n = max_n or MAX_TICKETS
+    pool = sorted([x for x in cands if x[0] == kind and (head is None or x[1][0] == str(head))],
+                  key=lambda x: -x[2])  # 当たりやすい順
     sel, hit = [], 0.0
     for x in pool:
-        if hit >= target or len(sel) >= MAX_TICKETS:
+        if hit >= target or len(sel) >= max_n:
             break
         sel.append(x); hit += x[2]
     if not sel:
         return None
-    syn = 1 / sum(1 / x[3] for x in sel)          # 今のオッズでの合成オッズ
+    syn = 1 / sum(1 / x[3] for x in sel)          # 今のオッズでの合成オッズ（100円単位に丸める前）
     syn_d = syn * DROP                              # 締切直前の下落を見込んだ合成オッズ
-    return {"kind": kind, "sel": sel, "hit": hit, "syn": syn, "syn_d": syn_d}
+    st = _stakes(sel)                               # 100円単位に丸めた実際の配分での期待値
+    ev = sum(x[2] * s * x[3] for x, s in zip(sel, st)) * DROP / sum(st)
+    return {"kind": kind, "sel": sel, "hit": hit, "syn": syn, "syn_d": syn_d, "ev": ev}
 
 
 LAST = {}   # 直近の判断（答え合わせ用に記録する）
@@ -466,29 +473,35 @@ def _rec(x):
     if not x:
         return None
     st = _stakes(x["sel"])
-    return {"kind": x["kind"], "hit": round(x["hit"], 4), "syn": round(x["syn"], 2),
+    return {"kind": x["kind"], "hit": round(x["hit"], 4), "syn": round(x["syn"], 2), "ev": round(x.get("ev", 0), 3),
             "sel": [[c, round(o, 1), s] for (_, c, _, o, _), s in zip(x["sel"], st)]}
 
 
 def plan_message(cands, p, force=False):
     plans = [x for x in (plan(cands, k) for k in KINDS) if x]
     ok = [x for x in plans if x["hit"] >= HIT_TARGET * 0.9 and x["syn_d"] >= SYN_MIN]
-    rel = []
+    # 正式な条件（2026-12-10 から、オーナー指定）：的中率15%以上・期待値1.2以上（100円単位に丸めた後）・10点まで。
+    # 全体で当たりやすい順の組に加えて、艇ごとの1着の組も作る（1号艇以外の1着も候補に出すため）
+    rel, tried = [], []
     for kind in KINDS:
-        for th in (0.25, 0.30, 0.33, 0.36, 0.40):
-            x = plan(cands, kind, th)
-            if x and x["hit"] >= RELAX_HIT_MIN and x["hit"] * x["syn_d"] >= RELAX_EV_MIN:
-                rel.append(x)
+        for head in (None, 1, 2, 3, 4, 5, 6):
+            for th in (0.15, 0.20, 0.25, 0.30, 0.35, 0.40):
+                x = plan(cands, kind, th, max_n=OFFICIAL_MAX_N, head=head)
+                if not x or x["hit"] < th * 0.95:
+                    continue
+                tried.append(x)
+                if x["hit"] >= RELAX_HIT_MIN and x["ev"] >= RELAX_EV_MIN:
+                    rel.append(x)
     LAST.clear()
     LAST.update(cur=_rec(max(ok, key=lambda x: x["syn_d"] * x["hit"]) if ok else None),
-                rel=_rec(max(rel, key=lambda x: x["syn_d"] * x["hit"]) if rel else None))
-    # 2026-12-09 夜から、ゆるめた条件を正式な条件にした（オーナー指定）。旧条件（cur）は比べるために記録だけ続ける
-    ok = list(rel)
+                rel=_rec(max(rel, key=lambda x: x["ev"]) if rel else None))
+    ok = list(rel)          # 旧条件（cur）は比べるために記録だけ続ける
+    plans = sorted(tried, key=lambda x: -x["ev"])[:1] or plans
     if force and not ok:
         ok = plans
     lines = []
     if ok:
-        best = max(ok, key=lambda x: x["syn_d"] * x["hit"])
+        best = max(ok, key=lambda x: x["ev"])
         st = _stakes(best["sel"])
         pays = [int(s * o) for (_, _, _, o, _), s in zip(best["sel"], st)]
         lines.append(f"✅ **買い**：{best['kind']} {len(best['sel'])}点・計{sum(st):,}円")
@@ -499,8 +512,8 @@ def plan_message(cands, p, force=False):
     else:
         lines.append("🙅 **見送り**：オッズが低すぎて、買うと損になる判断です")
         for x in plans:
-            lines.append(f"（{x['kind']}：的中率{x['hit']*100:.0f}%の組で合成オッズ{x['syn_d']:.1f}倍、"
-                         f"{RELAX_EV_MIN / max(x['hit'], 1e-9):.1f}倍に届かず）")
+            lines.append(f"（{x['kind']}：いちばん良い組でも的中率{x['hit']*100:.0f}%・期待値{x.get('ev', x['hit'] * x['syn_d']):.2f}で、"
+                         f"基準（的中率{RELAX_HIT_MIN*100:.0f}%以上・期待値{RELAX_EV_MIN}以上）に届かず）")
     if not SHOW_LONGS:      # 大穴の追加提案は 2026-12-09 夜からいったん止めている（オーナー指定）
         return "\n".join(lines)
     chosen = {c for x in ok for _, c, _, _, _ in x["sel"]} if ok else set()

@@ -137,7 +137,7 @@ def run(d: str, web: bool = False):
 
 def message(d: str, s: dict) -> str:
     L = [f"📊 **{d[4:6]}/{d[6:]}の答え合わせ**（締切前の判断を実際の配当で）"]
-    for rule, name in (("rel", "今の条件（的中率25%〜・的中率×合成1.22）"), ("cur", "旧条件（33%・合成4倍）・参考")):
+    for rule, name in (("rel", "今の条件（的中率15%〜・期待値1.2・10点まで）"), ("cur", "旧条件（33%・合成4倍）・参考")):
         x = s[rule]
         roi = f"{x['back'] / x['spent'] * 100:.0f}%" if x["spent"] else "-"
         L.append(f"・{name}：{x['races']}レース、的中{x['hit']}、回収率 **{roi}**（{x['spent']:,}円→{x['back']:,}円）")
