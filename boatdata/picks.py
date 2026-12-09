@@ -87,7 +87,14 @@ def setup_direct(hd: str):
     today = pd.read_parquet(ROOT / "data" / "program" / f"{hd}.parquet")
     rows = build(today, None, hc, ht, mt)
     rows["jcd"] = rows["jcd"].astype(int)
-    CTX.update(model=m, hc=hc, rows=rows)
+    from .analyze import load
+    e = load("entries")
+    e = e[e["course"].between(1, 6)][["toban", "jcd", "course", "finish"]].copy()
+    e["win"] = (e["finish"] == 1).astype(float)
+    e[["toban", "jcd", "course"]] = e[["toban", "jcd", "course"]].astype(int)
+    loc = e.groupby(["toban", "jcd", "course"])["win"].agg(["size", "sum"])
+    base = e.groupby(["jcd", "course"])["win"].mean()
+    CTX.update(model=m, hc=hc, rows=rows, loc=loc, base=base)
 
 
 def direct_p(jcd: int, rno: int, before: dict):
@@ -140,7 +147,7 @@ def decide(race: dict, hd: str) -> str:
     msg_plan = plan_message(cands, p, force=race.get('force', False))
     info = race_info(jcd, rno)
     try:
-        view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt) if info else None
+        view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt, jcd) if info else None
     except Exception as e:  # noqa: BLE001
         print("detail_view failed", e, flush=True)
         view = None
@@ -169,7 +176,7 @@ def race_info(jcd: int, rno: int) -> dict:
     for _, x in g.iterrows():
         out[int(x["waku"])] = {k: (None if x.get(k) is None or x.get(k) != x.get(k) else x.get(k)) for k in (
             "cls", "nat_win", "loc_win", "c_win", "c_top2", "c_st", "a_st", "motor_no", "motor_2r",
-            "m_res", "m_res30", "m_tres30", "m_res_rank")}
+            "m_res", "m_res30", "m_tres30", "m_res_rank", "toban")}
     return out
 
 
@@ -177,7 +184,7 @@ def _lv(v, good, bad):
     return "良い" if v is not None and v >= good else ("悪い" if v is not None and v <= bad else "平均的")
 
 
-def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None):
+def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None, jcd=None):
     """詳しい見解：本命／展示／地力／モーター／他の艇／水面／展開／結論（オーナー指定 2026-12-09）."""
     L = []
     ex = {w: before.get(f"ex_st{w}") for w in range(1, 7)}
@@ -248,9 +255,9 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None)
         av = (info.get(k) or {}).get("c_st") or (info.get(k) or {}).get("a_st")
         e = abs(ex[k])
         if av and e <= av - 0.05:
-            others.append(f"{n(k)}は展示.{int(round(e*100)):02d}で平均.{int(round(av*100)):02d}より踏み込めている")
+            others.append(f"{n(k)}は展示{'F' if ex[k] < 0 else ''}.{int(round(e*100)):02d}で平均.{int(round(av*100)):02d}より踏み込めている")
         elif av and e >= av + 0.06:
-            others.append(f"{n(k)}は展示.{int(round(e*100)):02d}と遅め")
+            others.append(f"{n(k)}は展示{'F' if ex[k] < 0 else ''}.{int(round(e*100)):02d}と遅め")
     if tj:
         best_t = min(tj, key=tj.get)
         if best_t != w:
@@ -269,6 +276,41 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None)
         else:
             t += "で影響は小さめ"
         L.append(t + "。")
+
+    # 不安要素（オーナー指定 2026-12-09：見解に入れる）
+    risk = []
+    jc = jcd
+    tb = a.get("toban")
+    if jc and tb and "loc" in CTX:
+        try:
+            nn, ww = CTX["loc"].loc[(int(tb), int(jc), int(course[w]))]
+            bs = CTX["base"].loc[(int(jc), int(course[w]))]
+            if nn >= 3 and ww / nn < (a.get("c_win") or 0) - 0.1:
+                risk.append(f"{n(w)}は当地の{course[w]}コースで{int(nn)}走{int(ww)}勝（{ww/nn*100:.0f}%）と、普段より勝てていない")
+            if course[w] == 1 and bs < 0.52:
+                risk.append(f"この場は1コースが勝ちにくい水面（1コース1着率{bs*100:.0f}%）")
+        except KeyError:
+            pass
+    if ex.get(w) is not None and ex[w] < 0:
+        risk.append(f"{n(w)}は展示でフライング。本番は慎重になってスタートが遅れるかも")
+    if avg and avg >= 0.16:
+        quick = [k for k in range(1, 7) if k != w and ((info.get(k) or {}).get("c_st") or 1) <= avg - 0.02]
+        if quick:
+            risk.append(f"{n(w)}は普段の本番STが.{int(round(avg*100)):02d}と遅め。{('・'.join(str(k) for k in quick[:2]))}号艇のほうがスタートは早い")
+    if tj and w in tj and sorted(tj, key=tj.get).index(w) >= 3:
+        risk.append(f"{n(w)}の展示タイムは下位で、足に不安")
+    if (a.get("m_res") or 0) <= -0.04 or (a.get("m_res30") or 0) <= -0.05:
+        risk.append(f"{n(w)}のモーターは本来の力か直近の調子が下位")
+    hot = [k for k in range(1, 7) if k != w and ((info.get(k) or {}).get("m_res30") or 0) >= 0.06]
+    for k in hot[:2]:
+        extra = "。展示タイムも1番" if tj and min(tj, key=tj.get) == k else ""
+        risk.append(f"{n(k)}のモーターは直近30日の調子がかなり良い{extra}")
+    if p.get(w, 0) < 0.5:
+        risk.append(f"{n(w)}でも1着率{p[w]*100:.0f}%で、2回に1回は負ける混戦")
+    if wind is not None and wind >= 5:
+        risk.append("風が強く、ターンが流れてインが残しにくい")
+    if risk:
+        L.append("・⚠ 不安要素：" + "。".join(risk[:5]) + "。")
 
     # 展開と結論（従来の文章を流用）
     base = make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st)
