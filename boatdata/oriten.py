@@ -46,7 +46,7 @@ TODAY = {
     15: lambda r: f"https://www.marugameboat.jp/asp/kyogi/15/pc/yoso05{r:02d}.htm",
     12: lambda r: f"https://www.boatrace-suminoe.jp/asp/kyogi/12/pc/yoso05{r:02d}.htm",
     1: lambda r: f"https://www.kiryu-kyotei.com/sp/?page=yosou-cyokuzen&race={r}",
-    7: lambda r: f"https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/tenji/tenji.htm?race={r}",
+    # 蒲郡(7)：公式サイトの直前情報ページ（/asp/tbk/textvision/text/07RRtyokuzen.htm）は展示タイムのみで一周タイムなし（12/9確認）。見つかるまで外す
 }
 
 
