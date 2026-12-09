@@ -48,6 +48,7 @@ def parse(txt, stn):
 
 
 def main():
+    import os; os.makedirs("data/tide", exist_ok=True)
     st = stations()
     st.to_csv("data/tide/stations.csv", index=False)
     print(len(st), "stations")
