@@ -42,7 +42,7 @@ def adjust(p: dict[int, float], before: dict) -> tuple[dict[int, float], list[st
         for rank, w in enumerate(order, 1):
             q[w] *= {1: 1.15, 2: 1.07, 3: 1.0, 4: 1.0, 5: 0.95, 6: 0.9}.get(rank, 1.0)
     st = {w: before.get(f"ex_st{w}") for w in range(1, 7)}
-    if st.get(1) is not None:
+    if EX_ST_USE and st.get(1) is not None:
         for w in range(2, 7):
             if st.get(w) is None:
                 continue
@@ -53,6 +53,7 @@ def adjust(p: dict[int, float], before: dict) -> tuple[dict[int, float], list[st
                 q[w] *= 0.92
     for w in range(1, 7):
         c = before.get(f"ex_course{w}")
+        c = int(c) if c else c
         if c and c != w:
             notes.append(f"⚠ 展示で進入が変化：{w}号艇が{c}コース")
     s = sum(q.values())
@@ -193,7 +194,7 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
     """詳しい見解：本命／展示／地力／モーター／他の艇／水面／展開／結論（オーナー指定 2026-12-09）."""
     L = []
     ex = {w: before.get(f"ex_st{w}") for w in range(1, 7)}
-    course = {w: before.get(f"ex_course{w}") or w for w in range(1, 7)}
+    course = {w: int(before.get(f"ex_course{w}") or w) for w in range(1, 7)}  # 記録によっては 3.0 のような小数で入る
     tj = {w: before.get(f"tenji{w}") for w in range(1, 7) if before.get(f"tenji{w}")}
     fav = max(p, key=p.get)
     w = tgt or fav
@@ -343,6 +344,11 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
     return "\n".join(L)
 
 
+# 展示STは本番STの予想には当てにしにくい（2026-12-09 オーナー指定）。展示と本番の関係が選手ごとに分かるまで（夜間収集の完了まで）軽く扱う
+EX_ST_USE = False    # 勝率の補正に展示STを使うか
+EX_ST_W = 0.2        # 本番STの推定で展示STに置く重み（残りは普段の本番平均ST）
+
+
 def _race_st(ex, avg):
     """展示STと普段の本番平均STから、本番STを推定（展示は踏み込み気味・控えめが出るので平均に寄せる）."""
     if ex is None and avg is None:
@@ -350,7 +356,7 @@ def _race_st(ex, avg):
     if ex is None:
         return avg
     ex = abs(ex)
-    return round(0.5 * ex + 0.5 * avg, 2) if avg else ex
+    return round(EX_ST_W * ex + (1 - EX_ST_W) * avg, 2) if avg else ex
 
 
 def make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st):
@@ -358,7 +364,7 @@ def make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st):
     out = []
     avg = {int(k): v for k, v in (avg_st or {}).items() if v}
     ex = {w: before.get(f"ex_st{w}") for w in range(1, 7)}
-    course = {w: before.get(f"ex_course{w}") or w for w in range(1, 7)}
+    course = {w: int(before.get(f"ex_course{w}") or w) for w in range(1, 7)}  # 記録によっては 3.0 のような小数で入る
     rst = {w: _race_st(ex[w], avg.get(w)) for w in range(1, 7)}
     fav = max(p, key=p.get)
     out.append(f"本命は{fav}号艇{nm.get(fav, '')}（1着率{p[fav]*100:.0f}%）。")
