@@ -25,6 +25,7 @@ from .notify import send
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "review" / "daily"
+SINCE = "20261210"   # 累計はこの日から（12/9 以前は予想ファクター整理前、2026-12-10 オーナー指定）
 BUCKETS = [(0, 10, "〜10倍"), (10, 30, "10〜30倍"), (30, 100, "30〜100倍"), (100, 1e9, "100倍〜")]
 
 
@@ -223,12 +224,14 @@ def message(d: str, s: dict) -> str:
     tot = {"cur": [0, 0, 0], "rel": [0, 0, 0]}
     alldr = []
     for f in sorted(OUT.glob("*.json")):
+        if f.stem < SINCE:
+            continue
         y = json.loads(f.read_text())
         for rule in tot:
             tot[rule][0] += y[rule]["races"]; tot[rule][1] += y[rule]["spent"]; tot[rule][2] += y[rule]["back"]
         alldr += y.get("drops", [])
     L.append("")
-    L.append("**これまでの累計**")
+    L.append(f"**これまでの累計**（{int(SINCE[4:6])}/{int(SINCE[6:])}から）")
     for rule, name in (("rel", "今の条件"), ("cur", "旧条件")):
         n, sp, bk = tot[rule]
         L.append(f"・{name}：{n}レース、回収率 {bk / sp * 100:.0f}%" if sp else f"・{name}：まだ買いなし")

@@ -114,7 +114,7 @@
   - 未：振り返り用カードを夜に自動で作って data/review/cards/ に置く（チャットでは読むだけにする）
   - 未：新しいチャットの準備を1つの手順にまとめる（pip install -r requirements.txt と直前モデルの学習を後ろで）
   - 進め方：結果ページなど大きなデータはチャットに丸ごと出さず、要点だけ（ブラウザのページ全体を読み込むと会話がすぐ長くなる）。チャット内では公式サイトへのシェルからのアクセスは通らない（クラウドブラウザなら可）
-- [x] 成績ダッシュボード（2026-12-10）：dashboard/index.html（表示）＋ dashboard/data.json（tools/dashboard.py で作る）。claude.ai の Artifact「予想の成績」（slug d63f7cd5-a655-4c57-85df-0a2dc8614c8a）として公開。毎晩の成績レポートの定期タスクが tools/dashboard.py でデータを index.html に埋め込み直し、Artifact の index.html を載せ直す（Artifact は自分のファイルも fetch できず403になるので、データはページに埋め込む）
+- [x] 成績ダッシュボード（2026-12-10）：dashboard/index.html（表示）＋ dashboard/data.json（tools/dashboard.py で作る）。claude.ai の Artifact「予想の成績」（slug d63f7cd5-a655-4c57-85df-0a2dc8614c8a）として公開。毎晩の成績レポートの定期タスクが tools/dashboard.py でデータを index.html に埋め込み直し、Artifact の index.html を載せ直す（Artifact は自分のファイルも fetch できず403になるので、データはページに埋め込む）。成績は 2026-12-10 から数える（オーナー指定：12/9 以前は予想ファクター整理前なので累計に含めない。tools/dashboard.py の START）
 - [ ] クロ案 c・d（オッズ）：オッズ記録がたまり次第検証。場別の回収率バックテストもここで
 
 ## 会話の引き継ぎ

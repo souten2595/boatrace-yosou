@@ -23,6 +23,7 @@ from boatdata.analyze import JCD  # noqa: E402
 
 OUT = ROOT / "dashboard" / "data.json"
 TARGET = 1.10
+START = "20261210"   # 成績はこの日から数える（12/9 以前は予想ファクター整理前なので含めない、2026-12-10 オーナー指定）
 
 
 def daily_backs(d: str) -> dict:
@@ -51,7 +52,7 @@ def day_results(d: str) -> dict:
 
 
 def build() -> dict:
-    days = sorted({Path(f).name[:8] for f in glob.glob(str(ROOT / "data" / "review" / "picks" / "*.json"))})
+    days = sorted(d for d in {Path(f).name[:8] for f in glob.glob(str(ROOT / "data" / "review" / "picks" / "*.json"))} if d >= START)
     races, drops = [], []
     for d in days:
         logs = []
@@ -86,7 +87,7 @@ def build() -> dict:
                     "pk": x.get("p"), "mk": x.get("mk"),
                 })
     jst = timezone(timedelta(hours=9))
-    return {"updated": datetime.now(jst).strftime("%Y-%m-%d %H:%M"), "target": TARGET,
+    return {"updated": datetime.now(jst).strftime("%Y-%m-%d %H:%M"), "target": TARGET, "start": START,
             "races": races, "drops": [{"rec": round(x["rec"], 1), "ratio": round(x["ratio"], 3)} for x in drops]}
 
 
