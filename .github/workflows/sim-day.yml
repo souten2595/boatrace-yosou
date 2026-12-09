@@ -1,0 +1,17 @@
+name: sim-day
+# ある日を「今の買い条件だったらどうなったか」で振り返る（結果はログに表示するだけ。保存・通知はしない）
+on:
+  workflow_dispatch:
+    inputs:
+      hd: {description: "YYYYMMDD", required: true}
+      web: {description: "結果ページから取る（当日の夜）なら --web", required: false, default: "--web"}
+jobs:
+  sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r requirements.txt
+      - run: python tools/sim_day.py ${{ inputs.hd }} ${{ inputs.web }}
