@@ -54,8 +54,23 @@ def dump(name, u):
     time.sleep(3)
 
 
-for n, u in [("尼崎", "https://www.boatrace-amagasaki.jp/modules/yosou/group-cyokuzen.php?day=20261202&race=1&kind=2&if=1"),
-             ("下関", "https://www.boatrace-shimonoseki.jp/modules/yosou/group-cyokuzen.php?day=20261205&race=1&kind=2&if=1"),
-             ("若松", "https://www.wmb.jp/modules/yosou/group-cyokuzen.php?day=20261205&race=1&kind=2&if=1"),
-             ("大村", "https://omurakyotei.jp/yosou/sp/syussou/?day=20261207&race=01")]:
-    dump(n, u)
+def links(name, u):
+    st, h = get(u)
+    s = BeautifulSoup(h, "html.parser")
+    print(f"\n===== {name} {st} len={len(h)}")
+    print(" text:", re.sub(r"\s+", " ", s.get_text(" "))[:600])
+    for a in s.select("a[href]"):
+        t = a.get_text(strip=True)
+        if re.search("直前|展示|オリ|cyoku|tenji|yoso", t + a["href"], re.I):
+            print("  link", t[:20], a["href"])
+    for sc in s.select("script[src]"):
+        print("  script", sc["src"])
+    print("  urls", sorted(set(re.findall(r"[\w/.-]*(?:ajax|json|api|cyokuzen|chokuzen|tenji|ori)[\w/.?=&%-]*", h)))[:30])
+    time.sleep(3)
+
+
+dump("丸亀 1R", "https://www.marugameboat.jp/asp/kyogi/15/pc/yoso0501.htm")
+dump("住之江 1R", "https://www.boatrace-suminoe.jp/asp/kyogi/12/sp/yoso0501.htm")
+links("桐生 cyokuzen", "https://www.kiryu-kyotei.com/modules/yosou/?mode=cyokuzen")
+links("桐生 sp", "https://www.kiryu-kyotei.com/sp/?page=yosou-cyokuzen&race=1")
+links("蒲郡 kyogi", "https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/index.htm")
