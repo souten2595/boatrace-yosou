@@ -94,6 +94,10 @@ def setup_direct(hd: str):
     e[["toban", "jcd", "course"]] = e[["toban", "jcd", "course"]].astype(int)
     loc = e.groupby(["toban", "jcd", "course"])["win"].agg(["size", "sum"])
     base = e.groupby(["jcd", "course"])["win"].mean()
+    from . import nigashi
+    nd, nb = nigashi.table(load("entries")[["date", "jcd", "rno", "toban", "course", "finish"]])
+    rows = nigashi.add(rows, nd, nb, course_col="waku")
+    rows["jcd"] = rows["jcd"].astype(int)
     CTX.update(model=m, hc=hc, rows=rows, loc=loc, base=base)
 
 
@@ -176,7 +180,7 @@ def race_info(jcd: int, rno: int) -> dict:
     for _, x in g.iterrows():
         out[int(x["waku"])] = {k: (None if x.get(k) is None or x.get(k) != x.get(k) else x.get(k)) for k in (
             "cls", "nat_win", "loc_win", "c_win", "c_top2", "c_st", "a_st", "motor_no", "motor_2r",
-            "m_res", "m_res30", "m_tres30", "m_res_rank", "toban")}
+            "m_res", "m_res30", "m_tres30", "m_res_rank", "toban", "nig")}
     return out
 
 
@@ -305,6 +309,11 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
     for k in hot[:2]:
         extra = "。展示タイムも1番" if tj and min(tj, key=tj.get) == k else ""
         risk.append(f"{n(k)}のモーターは直近30日の調子がかなり良い{extra}")
+    if course[w] == 1:
+        for k in range(2, 4):
+            nv = (info.get(k) or {}).get("nig")
+            if nv is not None and course.get(k) == k and nv <= 0.50:
+                risk.append(f"{k}コースの{n(k)}は逃し率{nv*100:.0f}%と低く、インを残しにくい相手")
     if p.get(w, 0) < 0.5:
         risk.append(f"{n(w)}でも1着率{p[w]*100:.0f}%で、2回に1回は負ける混戦")
     if wind is not None and wind >= 5:
