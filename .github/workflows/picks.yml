@@ -2,17 +2,20 @@ name: picks-notify
 # data/picks/<日付>.json のレースについて、締切7分前ごろに最終予想を Discord へ
 on:
   schedule:
-    # GitHub の定時実行は1時間ほど遅れることがあるので早めに起動し、前の回が終わるまで順番待ちさせる
-    - cron: "13 23 * * *"  # 08:13 JST 〜 13:45
+    # 1回の起動で約5時間まわし、レースが残っていれば次の回を自分で起動する（リレー）。
+    # GitHub の定時実行は遅れたり飛ばされたりするので、下の定時は予備（動いている回があれば順番待ち→必要なければ何もせず終了）
+    - cron: "13 23 * * *"  # 08:13 JST
+    - cron: "43 23 * * *"  # 08:43 JST 予備
     - cron: "17 4 * * *"   # 13:17 JST（前の回の終了待ち）〜 18:45
     - cron: "23 9 * * *"   # 18:23 JST（前の回の終了待ち）〜 23:59
     - cron: "53 9 * * *"   # 18:53 JST 予備（定時実行が飛ばされることがあるため。前の回が動いていれば順番待ち→何もせず終了）
   workflow_dispatch:
     inputs:
       mode: {description: "loop か test", required: true, default: "test"}
-      until: {description: "loop の終了時刻 HH:MM", required: false, default: "17:30"}
+      until: {description: "loop の終了時刻 HH:MM（auto なら自動）", required: false, default: "auto"}
 permissions:
   contents: write
+  actions: write
 jobs:
   picks:
     runs-on: ubuntu-latest
@@ -26,6 +29,7 @@ jobs:
       - name: Run
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ inputs.mode }}" = "demo" ]; then
             python -m boatdata.picks demo 20261208 13 12
@@ -39,11 +43,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           u="${{ inputs.until }}"
-          if [ -z "$u" ]; then
-            case "${{ github.event.schedule }}" in
-              "13 23 * * *") u=13:45 ;;
-              "17 4 * * *") u=18:45 ;;
-              *) u=23:59 ;;
-            esac
-          fi
+          [ -z "$u" ] && u=auto
           python -m boatdata.picks loop --until $u

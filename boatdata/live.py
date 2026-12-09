@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -249,7 +250,31 @@ def git_save(msg: str):
         time.sleep(5)
 
 
+
+def auto_until(hours: float = 5) -> str:
+    """終了時刻を自動で決める：今から約5時間後（GitHub の1回の上限内）か 23:59 の早いほう."""
+    t = min(now() + timedelta(hours=hours), now().replace(hour=23, minute=59, second=0))
+    return t.strftime("%H:%M")
+
+
+def chain(workflow: str, **inputs):
+    """次の回を自分で起動する（GitHub の定時実行は飛ばされることがあるため、リレーで回す）."""
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if not repo:
+        return
+    args = ["gh", "api", "-X", "POST", f"repos/{repo}/actions/workflows/{workflow}/dispatches", "-f", "ref=main"]
+    for k, v in inputs.items():
+        args += ["-f", f"inputs[{k}]={v}"]
+    r = subprocess.run(args, capture_output=True, text=True)
+    print("chain", workflow, inputs, "ok" if r.returncode == 0 else r.stderr[:300], flush=True)
+
+
 def loop(until_hhmm: str):
+    if now().hour < 6:
+        print("深夜の起動なので何もしない", flush=True)
+        return
+    if until_hhmm == "auto":
+        until_hhmm = auto_until()
     hd = now().strftime("%Y%m%d")
     end = now().replace(hour=int(until_hhmm[:2]), minute=int(until_hhmm[3:]), second=0)
     sched: dict[tuple[int, int], datetime] = {}
@@ -292,6 +317,8 @@ def loop(until_hhmm: str):
     _append("before", buf_b)
     _append("odds", buf_o)
     git_save(f"live: {hd} {now():%H:%M}")
+    if any((k[0], k[1], "last") not in done and sched[k] >= now() for k in sched) and until_hhmm < "23:59":
+        chain("live.yml", until="auto")   # まだレースが残っているので次の回へ
 
 
 if __name__ == "__main__":

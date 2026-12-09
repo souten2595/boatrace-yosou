@@ -1,5 +1,5 @@
 name: live-record
-# 直前情報とオッズの自動記録（朝・昼・夜の3本をリレー）
+# 直前情報とオッズの自動記録。1回で約5時間まわし、レースが残っていれば次の回を自分で起動する（リレー）。下の定時は予備
 on:
   schedule:
     - cron: "45 22 * * *"   # 07:45 JST 〜 13:45
@@ -8,9 +8,10 @@ on:
     - cron: "55 10 * * *"   # 19:55 JST 予備（定時実行が飛ばされることがあるため）
   workflow_dispatch:
     inputs:
-      until: {description: "終了時刻 HH:MM (JST)", required: true, default: "23:59"}
+      until: {description: "終了時刻 HH:MM (JST)。auto なら自動", required: false, default: "auto"}
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: live
   cancel-in-progress: false
@@ -27,10 +28,10 @@ jobs:
         id: t
         run: |
           if [ -n "${{ inputs.until }}" ]; then echo "until=${{ inputs.until }}" >> $GITHUB_OUTPUT; exit 0; fi
-          h=$(TZ=Asia/Tokyo date +%H)
-          if [ $h -lt 12 ]; then u=13:45; elif [ $h -lt 18 ]; then u=19:30; else u=23:59; fi
-          echo "until=$u" >> $GITHUB_OUTPUT
+          echo "until=auto" >> $GITHUB_OUTPUT
       - name: Record
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

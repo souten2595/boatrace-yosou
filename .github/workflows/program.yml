@@ -2,27 +2,42 @@ name: program-today
 # 当日の番組表を取得し、モデルで全レースの勝率を出して picks を作る（毎朝 06:47 JST ＋ 手動）
 on:
   schedule:
-    - cron: "47 21 * * *"
+    - cron: "47 21 * * *"   # 06:47 JST
+    - cron: "17 22 * * *"   # 07:17 JST 予備（定時実行が飛ばされることがあるため。済んでいれば何もしない）
   workflow_dispatch:
     inputs:
       date: {description: "YYYY-MM-DD（空なら今日）", required: false}
 permissions:
   contents: write
+concurrency:
+  group: program
+  cancel-in-progress: false
 jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Already done?
+        id: done
+        run: |
+          f=data/picks/$(TZ=Asia/Tokyo date +%Y%m%d).json
+          if [ -z "${{ inputs.date }}" ] && [ -f "$f" ]; then echo "skip=1" >> $GITHUB_OUTPUT; echo "今日の分は済んでいます"; fi
+      - if: steps.done.outputs.skip != '1'
+        uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lhasa
-      - run: pip install -q -r requirements.txt
-      - run: python -m boatdata.program ${{ inputs.date || '' }}$( [ -z "${{ inputs.date }}" ] && TZ=Asia/Tokyo date +%F )
-      - name: Predict today
+      - if: steps.done.outputs.skip != '1'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lhasa
+      - if: steps.done.outputs.skip != '1'
+        run: pip install -q -r requirements.txt
+      - if: steps.done.outputs.skip != '1'
+        run: python -m boatdata.program ${{ inputs.date || '' }}$( [ -z "${{ inputs.date }}" ] && TZ=Asia/Tokyo date +%F )
+      - if: steps.done.outputs.skip != '1'
+        name: Predict today
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python -m boatdata.predict_today $( [ -n "${{ inputs.date }}" ] && echo "${{ inputs.date }}" | tr -d - || TZ=Asia/Tokyo date +%Y%m%d )
-      - run: |
+      - if: steps.done.outputs.skip != '1'
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/program data/picks && git commit -qm "program: $(TZ=Asia/Tokyo date +%F)" && git pull -q --rebase && git push -q || true

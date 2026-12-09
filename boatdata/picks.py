@@ -535,8 +535,20 @@ def save_log(hd: str):
 
 
 def loop(until_hhmm: str):
+    import subprocess
+    if live.now().hour < 6:
+        print("深夜の起動なので何もしない", flush=True)
+        return
+    if until_hhmm == "auto":
+        until_hhmm = live.auto_until(4.5)   # 学習と答え合わせの待ち時間も1回の上限（5時間40分）に収める
     hd = live.now().strftime("%Y%m%d")
     f = ROOT / "data" / "picks" / f"{hd}.json"
+    for _ in range(45):      # 朝の予想（program-today）が遅れているときは最大90分待つ
+        if f.exists() or live.now().hour >= 12:
+            break
+        print("朝の予想を待っています", flush=True)
+        time.sleep(120)
+        subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
     if not f.exists():
         print("no picks today"); return
     js = json.loads(f.read_text())
@@ -556,6 +568,8 @@ def loop(until_hhmm: str):
     if not [r for r in races if _left(r) >= 4.5 and live.now() < end]:
         # 予備の起動（前の回がすでに全レースを済ませた後）なら何もしない。答え合わせの二重送信も防ぐ
         print("この時間帯に残っているレースなし（予備の起動）", flush=True)
+        if not (ROOT / "data" / "review" / "tonight" / f"{hd}.done").exists():
+            tonight_review(hd, races)      # 前の回が答え合わせを送らずに終わっていたときだけ
         return
     done = set()
     while live.now() < end and len(done) < len(races):
@@ -587,8 +601,10 @@ def loop(until_hhmm: str):
                 done.add(key)
         time.sleep(20)
     save_log(hd)
-    if until_hhmm >= "23:00":
-        tonight_review(hd, races)
+    if len(done) >= len(races):
+        tonight_review(hd, races)          # その日の全レースを済ませた回が答え合わせを送る
+    else:
+        live.chain("picks.yml", mode="loop", until="auto")   # 残りは次の回へリレー
 
 
 def tonight_review(hd: str, races: list):
@@ -601,6 +617,9 @@ def tonight_review(hd: str, races: list):
     while live.now() < t:
         time.sleep(60)
     review.run(hd, web=True)
+    mark = ROOT / "data" / "review" / "tonight" / f"{hd}.done"   # 二重送信を防ぐ印
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.write_text("sent\n")
     subprocess.run(["git", "add", "data/review"], cwd=ROOT)
     subprocess.run(["git", "commit", "-qm", f"当日の答え合わせ {hd}"], cwd=ROOT)
     for _ in range(3):
