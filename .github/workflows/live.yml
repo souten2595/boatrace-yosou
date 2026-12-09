@@ -5,6 +5,7 @@ on:
     - cron: "45 22 * * *"   # 07:45 JST 〜 13:45
     - cron: "40 4 * * *"    # 13:40 JST 〜 19:30
     - cron: "25 10 * * *"   # 19:25 JST 〜 23:59
+    - cron: "55 10 * * *"   # 19:55 JST 予備（定時実行が飛ばされることがあるため）
   workflow_dispatch:
     inputs:
       until: {description: "終了時刻 HH:MM (JST)", required: true, default: "23:59"}

@@ -6,6 +6,7 @@ on:
     - cron: "13 23 * * *"  # 08:13 JST 〜 13:45
     - cron: "17 4 * * *"   # 13:17 JST（前の回の終了待ち）〜 18:45
     - cron: "23 9 * * *"   # 18:23 JST（前の回の終了待ち）〜 23:59
+    - cron: "53 9 * * *"   # 18:53 JST 予備（定時実行が飛ばされることがあるため。前の回が動いていれば順番待ち→何もせず終了）
   workflow_dispatch:
     inputs:
       mode: {description: "loop か test", required: true, default: "test"}

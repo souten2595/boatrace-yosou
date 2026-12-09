@@ -549,6 +549,14 @@ def loop(until_hhmm: str):
     seen = {(r["jcd"], r["rno"]) for r in races}
     races += [dict(r, only_buy=True, target=None) for r in js.get("all", []) if (r["jcd"], r["rno"]) not in seen]
     end = live.now().replace(hour=int(until_hhmm[:2]), minute=int(until_hhmm[3:]), second=0)
+
+    def _left(r):
+        h, m = map(int, r["deadline"].split(":"))
+        return (live.now().replace(hour=h, minute=m, second=0) - live.now()).total_seconds() / 60
+    if not [r for r in races if _left(r) >= 4.5 and live.now() < end]:
+        # 予備の起動（前の回がすでに全レースを済ませた後）なら何もしない。答え合わせの二重送信も防ぐ
+        print("この時間帯に残っているレースなし（予備の起動）", flush=True)
+        return
     done = set()
     while live.now() < end and len(done) < len(races):
         for r in races:
