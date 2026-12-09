@@ -2,7 +2,7 @@
 
 締切前の判断（data/review/picks/）と実際の配当から、レースごとの購入額・払戻額を出して1つの JSON にする。
 配当は 公式データ（payouts、翌朝）→ 当夜の結果（data/results/、あれば）→ 当夜の答え合わせ（data/review/daily/ の一覧）の順に使う。
-ページ本体は dashboard/index.html（この JSON を読み込んで表示するだけ）。
+ページ本体は dashboard/index.html。JSON はページの中（script#data）にも埋め込む（Artifact は fetch できないため）。
 
   python tools/dashboard.py
 """
@@ -93,7 +93,14 @@ def build() -> dict:
 if __name__ == "__main__":
     data = build()
     OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    js = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    OUT.write_text(js)
+    # Artifact のページは自分のファイルも fetch できない（403）ので、データをページに埋め込む
+    page = OUT.parent / "index.html"
+    html = page.read_text(encoding="utf-8")
+    html = re.sub(r'(<script id="data" type="application/json">).*?(</script>)',
+                  lambda m: m.group(1) + js.replace("</", "<\\/") + m.group(2), html, count=1, flags=re.S)
+    page.write_text(html, encoding="utf-8")
     done = [r for r in data["races"] if r["rule"] == "rel" and r["st"] == "done"]
     sp = sum(r["spent"] for r in done); bk = sum(r["back"] for r in done)
     print(f"{OUT}: {len(data['races'])}件, 今の条件 {len(done)}レース 回収率 {bk / sp * 100:.0f}%" if sp else f"{OUT}: 買いなし")
