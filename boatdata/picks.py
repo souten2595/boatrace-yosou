@@ -81,7 +81,27 @@ CTX = {}   # 直前モデル（loop の最初に学習）: model, hc, rows
 
 
 def setup_direct(hd: str):
-    """過去データで直前モデル（進入・展示タイム・風・波）を学習し、当日の朝の特徴を用意する."""
+    """過去データで直前モデル（進入・展示タイム・風・波）を学習し、当日の朝の特徴を用意する.
+
+    学習に2分ほどかかるので、結果を .cache/direct_<日付>.pkl に残し、同じ作業場所での2回目からはそれを使う
+    （.cache は git に入れない。過去データ・コードが変わったら作り直す）。"""
+    import hashlib
+    import pickle
+    src = sorted(ROOT.glob("data/*/*.parquet")) + sorted(ROOT.glob("boatdata/*.py"))
+    sig = hashlib.md5("".join(f"{f}{f.stat().st_size}{f.stat().st_mtime_ns}" for f in src
+                               if "live" not in f.parts and "review" not in f.parts).encode()).hexdigest()[:10]
+    cache = ROOT / ".cache" / f"direct_{hd}_{sig}.pkl"
+    if cache.exists():
+        CTX.update(pickle.loads(cache.read_bytes()))
+        return
+    _setup_direct(hd)
+    cache.parent.mkdir(exist_ok=True)
+    for old in cache.parent.glob(f"direct_{hd}_*.pkl"):
+        old.unlink()
+    cache.write_bytes(pickle.dumps(dict(CTX)))
+
+
+def _setup_direct(hd: str):
     import pandas as pd
     from . import direct
     from .features import build
@@ -638,10 +658,14 @@ def tonight_review(hd: str, races: list):
     while live.now() < t:
         time.sleep(60)
     review.run(hd, web=True)
+    try:
+        review.save_results_day(hd)        # 全レースの結果も保存（チャットでの振り返りをその夜からできるように）
+    except Exception as e:  # noqa: BLE001
+        print("save_results_day failed", e, flush=True)
     mark = ROOT / "data" / "review" / "tonight" / f"{hd}.done"   # 二重送信を防ぐ印
     mark.parent.mkdir(parents=True, exist_ok=True)
     mark.write_text("sent\n")
-    subprocess.run(["git", "add", "data/review"], cwd=ROOT)
+    subprocess.run(["git", "add", "data/review", "data/results"], cwd=ROOT)
     subprocess.run(["git", "commit", "-qm", f"当日の答え合わせ {hd}"], cwd=ROOT)
     for _ in range(3):
         subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)

@@ -7,6 +7,7 @@
   python -m boatdata.review            # 前日分（夜に送っていれば Discord へは送らず、公式データで記録だけ更新）
   python -m boatdata.review 20261209   # 日付指定
   python -m boatdata.review tonight    # 当日の夜：買ったレースの結果ページから確定配当を取って送る
+  python -m boatdata.review results 20261209   # その日の全レースの結果を data/results/ に保存（当夜の振り返り用）
 """
 from __future__ import annotations
 
@@ -69,6 +70,81 @@ def results_web(d: str, keys) -> dict:
         if o:
             out[(j, r)] = o
     return out
+
+
+RES_DIR = ROOT / "data" / "results"
+
+
+def parse_result(soup) -> dict:
+    """結果ページ1枚 → 着順・進入・ST・決まり手・3連単/3連複の配当（ページの文章は保存しない）."""
+    import re
+    sp = lambda t: re.sub(r"\s+", " ", live._n(t))  # noqa: E731
+    o: dict = {}
+    course = 0
+    for tr in soup.select("tr"):
+        t = sp(tr.get_text(" "))
+        m = re.match(r"^(\S+) ([1-6]) (\d{4}) ", t)          # 着 枠 登番 …
+        if m:
+            f = m.group(1)
+            o[f"fin{m.group(2)}"] = int(f) if f.isdigit() else None
+            o[f"acc{m.group(2)}"] = None if f.isdigit() else f   # F・L・欠・転・落・沈・妨・エ・不 など
+            continue
+        m = re.match(r"^([1-6]) ([FL]?) ?(\.\d{2})", t)       # スタート情報：上から1コース
+        if m and course < 6:
+            course += 1
+            w = m.group(2)
+            o[f"course{m.group(1)}"] = course
+            o[f"st{m.group(1)}"] = float(m.group(3)) * (-1 if w == "F" else 1)
+            if w == "L":
+                o[f"st{m.group(1)}"] = None
+            continue
+        m = re.match(r"^(3連単|3連複) (\d) ?[-=] ?(\d) ?[-=] ?(\d) ¥([\d,]+)", t)
+        if m and m.group(1) not in o:
+            a = [m.group(2), m.group(3), m.group(4)]
+            pay = int(m.group(5).replace(",", "")) / 100   # 100円あたり（results・results_web と同じ）
+            if m.group(1) == "3連単":
+                o["3連単"] = 1; o["t"] = "-".join(a); o["tp"] = pay
+            else:
+                o["3連複"] = 1; o["f"] = "=".join(sorted(a)); o["fp"] = pay
+    o.pop("3連単", None); o.pop("3連複", None)
+    for tb in soup.select("table"):
+        th = tb.find("th")
+        if th and "決まり手" in th.get_text():
+            td = tb.find("td")
+            if td:
+                o["kimarite"] = sp(td.get_text()) or None
+    return o
+
+
+def save_results_day(hd: str) -> int:
+    """その日の全レースの結果を data/results/<年-月>/<日付>.parquet に1回だけ保存する（振り返りを当夜からできるように）."""
+    p = RES_DIR / f"{hd[:4]}-{hd[4:6]}" / f"{hd}.parquet"
+    if p.exists():
+        return 0
+    js = json.loads((ROOT / "data" / "picks" / f"{hd}.json").read_text())
+    keys = sorted({(r["jcd"], r["rno"]) for r in js.get("all", []) + js.get("races", [])})
+    rows = []
+    for j, r in keys:
+        try:
+            o = parse_result(live.get(f"{live.BASE}/raceresult?rno={r}&jcd={j:02d}&hd={hd}"))
+        except Exception as e:  # noqa: BLE001
+            print("result fetch failed", j, r, e, flush=True); continue
+        if o.get("t") or any(k.startswith("fin") for k in o):
+            rows.append({"date": f"{hd[:4]}-{hd[4:6]}-{hd[6:]}", "jcd": j, "rno": r, **o})
+    if rows:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(rows).to_parquet(p, compression="zstd", index=False)
+    print(f"results saved {len(rows)}/{len(keys)}", flush=True)
+    return len(rows)
+
+
+def load_results(hd: str) -> dict:
+    """保存した当夜の結果（無ければ空）。(jcd, rno) → dict."""
+    p = RES_DIR / f"{hd[:4]}-{hd[4:6]}" / f"{hd}.parquet"
+    if not p.exists():
+        return {}
+    df = pd.read_parquet(p)
+    return {(int(x["jcd"]), int(x["rno"])): {k: (None if pd.isna(v) else v) for k, v in x.items()} for _, x in df.iterrows()}
 
 
 def score(plan: dict | None, res: dict | None) -> tuple[int, int]:
@@ -172,6 +248,8 @@ def message(d: str, s: dict) -> str:
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "tonight":
         run(live.now().strftime("%Y%m%d"), web=True)
+    elif len(sys.argv) > 1 and sys.argv[1] == "results":   # 全レースの結果を保存（当夜の振り返り用）
+        save_results_day(sys.argv[2] if len(sys.argv) > 2 else live.now().strftime("%Y%m%d"))
     else:
         day = sys.argv[1] if len(sys.argv) > 1 else (live.now() - timedelta(days=1)).strftime("%Y%m%d")
         run(day)
