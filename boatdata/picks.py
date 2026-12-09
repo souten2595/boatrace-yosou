@@ -455,7 +455,7 @@ def plan_message(cands, p, force=False):
         lines.append(f"✅ **買い**：{best['kind']} {len(best['sel'])}点・計{sum(st):,}円")
         lines.append(f"的中率 約{best['hit']*100:.0f}%／合成オッズ {best['syn']:.1f}倍")
         lines.append(f"当たったときの払戻：約{min(pays):,}円〜{max(pays):,}円")
-        for (k, c, pr, o, ev), s in sorted(zip(best["sel"], st), key=lambda z: -z[1]):
+        for (k, c, pr, o, ev), s in sorted(zip(best["sel"], st), key=lambda z: [int(x) for x in z[0][1].replace("=", "-").split("-")]):
             lines.append(f"・{c}　{o:.1f}倍　{s:,}円")
     else:
         lines.append("🙅 **見送り**：オッズが下がりすぎで、買うと損になる判断です")
