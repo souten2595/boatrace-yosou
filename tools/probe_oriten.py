@@ -69,8 +69,11 @@ def links(name, u):
     time.sleep(3)
 
 
-dump("丸亀 1R", "https://www.marugameboat.jp/asp/kyogi/15/pc/yoso0501.htm")
-dump("住之江 1R", "https://www.boatrace-suminoe.jp/asp/kyogi/12/sp/yoso0501.htm")
-links("桐生 cyokuzen", "https://www.kiryu-kyotei.com/modules/yosou/?mode=cyokuzen")
-links("桐生 sp", "https://www.kiryu-kyotei.com/sp/?page=yosou-cyokuzen&race=1")
-links("蒲郡 kyogi", "https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/index.htm")
+st, h = get("https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/index.htm")
+print("===== 蒲郡 dirs", sorted(set(re.findall(r"kyogihtml/([\w]+)/([a-z_]+)(\d{10})?", h)))[:80])
+time.sleep(3)
+st, h = get("https://www.kiryu-kyotei.com/sp/page/yosou/js/yosou.js?ver=2.0.5")
+print("===== 桐生 js", st, len(h))
+for m in re.finditer(r".{0,80}(?:url|ajax|\.php|cyokuzen).{0,120}", h):
+    print("  ", m.group(0).strip()[:220])
+time.sleep(3)
