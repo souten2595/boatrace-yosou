@@ -21,12 +21,14 @@ def dms(s):
 def stations():
     h = requests.get("https://www.data.jma.go.jp/kaiyou/db/tide/suisan/station.php", headers=UA, timeout=60)
     h.encoding = "utf-8"
-    rows = re.findall(r"<tr>(.*?)</tr>", h.text, re.S)
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", h.text, re.S | re.I)
     out = []
     for r in rows:
-        td = [re.sub(r"<.*?>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
+        td = [re.sub(r"<.*?>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S | re.I)]
         if len(td) >= 5 and re.fullmatch(r"[A-Z0-9]{2}", td[1]):
             out.append(dict(stn=td[1], name=td[2], lat=dms(td[3]), lon=dms(td[4])))
+    if not out:
+        print(h.status_code, len(h.text), h.text[:3000])
     return pd.DataFrame(out)
 
 
