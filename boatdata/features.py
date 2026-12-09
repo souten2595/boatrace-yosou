@@ -26,6 +26,53 @@ def _race_kind(name: str) -> int:
     return 0
 
 
+def _term(date) -> pd.Series:
+    """級別審査の期間（5〜10月＝前期、11〜4月＝後期）を数値で。F回数の数え始め."""
+    d = pd.to_datetime(pd.Series(date))
+    m, y = d.dt.month, d.dt.year
+    return pd.Series(np.where(m.between(5, 10), y * 10 + 1, np.where(m >= 11, y * 10 + 2, (y - 1) * 10 + 2)),
+                     index=d.index)
+
+
+# 場の都道府県（地元選手の判定）
+JCD_PREF = {1: "群馬", 2: "埼玉", 3: "東京", 4: "東京", 5: "東京", 6: "静岡", 7: "愛知", 8: "愛知", 9: "三重",
+            10: "福井", 11: "滋賀", 12: "大阪", 13: "兵庫", 14: "徳島", 15: "香川", 16: "岡山", 17: "広島",
+            18: "山口", 19: "山口", 20: "福岡", 21: "福岡", 22: "福岡", 23: "佐賀", 24: "長崎"}
+SFEATS = ["s_n", "s_avg", "s_win", "s_top2", "s_last", "s_bad", "s_avg_rank", "s_avg_diff"]
+FFEATS = ["f_term", "f_days", "jimoto"]
+
+
+def _series(s) -> tuple:
+    """節間成績（番組表の今節の着順。その日より前）→ 走数・平均着・1着率・2連対率・直近2走・F/L/S等の数."""
+    s = s if isinstance(s, str) else ""
+    f = [int(c) for c in s if c in "123456"]
+    bad = sum(c in "FLS" for c in s)
+    n = len(f) + bad
+    if n == 0:
+        return (0, np.nan, np.nan, np.nan, np.nan, 0)
+    ff = f + [6] * bad
+    last = f[-2:] if f else [6]
+    return (n, float(np.mean(ff)), sum(v == 1 for v in f) / n, sum(v <= 2 for v in f) / n, float(np.mean(last)), bad)
+
+
+def add_series_f(x: pd.DataFrame) -> pd.DataFrame:
+    """節間成績・F持ち・地元の特徴（build の中で使う）."""
+    if "series_res" in x:
+        x[SFEATS[:6]] = pd.DataFrame([_series(v) for v in x["series_res"]], index=x.index)
+    else:
+        for c in SFEATS[:6]:
+            x[c] = np.nan
+    g = x.groupby(["date", "jcd", "rno"])["s_avg"]
+    x["s_avg_rank"] = g.rank()
+    x["s_avg_diff"] = x["s_avg"] - g.transform("mean")
+    cur = _term(x["date"])
+    x["f_term"] = np.where(x["a_term"] == cur, x["a_tf"], 0).astype(float)
+    x["f_days"] = (x["date"] - pd.to_datetime(x["a_lastf"])).dt.days.clip(upper=400).fillna(400).astype(float)
+    x["jimoto"] = (x["branch"].astype(str).str.strip() == x["jcd"].astype(int).map(JCD_PREF)).astype(float) \
+        if "branch" in x else np.nan
+    return x
+
+
 def history_tables(e: pd.DataFrame):
     """前日までの累積を as-of 結合するための、日ごとの累積表."""
     h = e[e["course"].between(1, 6)].copy()
@@ -36,12 +83,19 @@ def history_tables(e: pd.DataFrame):
     h["st_n"] = h["stv"].notna().astype(float)
     h["isF"] = (h["st_flag"].astype(str) == "F").astype(float)
     h["inside"] = (h["course"] < h["waku"]).astype(float)
+    h["term"] = _term(h["date"])
 
     def cum(keys):
         d = h.groupby(keys + ["date"]).agg(
             n=("win", "size"), w=("win", "sum"), t2=("top2", "sum"), t3=("top3", "sum"),
             st_s=("stv", "sum"), st_n=("st_n", "sum"), f=("isF", "sum"), ins=("inside", "sum")
         ).reset_index().sort_values("date")
+        if keys == ["toban"]:
+            # 今期（5〜10月／11〜4月）のF回数と、最後にFを切った日（F持ちはスタートを控える）
+            d["term"] = _term(d["date"])
+            d["tf"] = d.groupby(["toban", "term"])["f"].cumsum()
+            d["lastf"] = d["date"].where(d["f"] > 0)
+            d["lastf"] = d.groupby("toban")["lastf"].ffill()
         g = d.groupby(keys)
         for c in ("n", "w", "t2", "t3", "st_s", "st_n", "f", "ins"):
             d[c] = g[c].cumsum()
@@ -85,6 +139,7 @@ def build(rows: pd.DataFrame, races: pd.DataFrame | None, hc: pd.DataFrame, ht: 
     x["a_fpr"] = x["a_f"] / x["a_n"]          # フライング率
     x["maezuke"] = x["a_ins"] / x["a_n"]      # 前づけ率
     x["c_st"] = x["c_st"].fillna(x["a_st"])
+    x = add_series_f(x)
 
     # レース内の相対値
     g = x.groupby(["date", "jcd", "rno"])
@@ -117,7 +172,7 @@ FEATS = ["waku", "jcd", "cls", "age", "weight", "nat_win", "nat_2r", "loc_win", 
          "nat_win_rank", "nat_win_diff", "loc_win_rank", "motor_2r_rank", "motor_2r_diff",
          "c_win_rank", "c_win_diff", "a_st_rank", "c_st_rank", "c_st_diff",
          "in_nat_win", "in_c_win", "in_c_st", "in_cls", "in_motor_2r", "st_vs_in", "st_vs_inner",
-         "kind", "hour"] + motor.MFEATS
+         "kind", "hour"] + motor.MFEATS + SFEATS + FFEATS
 
 
 def training_frame():

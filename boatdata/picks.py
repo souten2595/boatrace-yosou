@@ -170,7 +170,8 @@ def decide(race: dict, hd: str) -> str:
         pr = sum(tt.get(k, 0.0) for k in permutations((a, b2, c2)))
         cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
 
-    msg_plan = plan_message(cands, p, force=race.get('force', False))
+    skips = head_skips(p, market_head(odds), course_n(jcd, rno))
+    msg_plan = plan_message(cands, p, force=race.get('force', False), skips=skips)
     info = race_info(jcd, rno)
     try:
         view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt, jcd) if info else None
@@ -469,6 +470,40 @@ SHOW_LONGS = False           # 大穴の追加提案（2026-12-09 夜からい�
 RELAX_HIT_MIN = 0.15         # 正式な条件（2026-12-10 から、オーナー指定）：的中率15%以上
 RELAX_EV_MIN = 1.2           # 正式な条件：期待値（予想の確率×100円単位に丸めた配分×下落見込みのオッズ）1.2以上
 OFFICIAL_MAX_N = 10          # 正式な条件：10点まで
+WIDE_MAX_N = 20              # 高配当のときは広げてよい（2026-12-10 オーナー了承。期待値が上がるときだけ選ばれる）
+MKT_RATIO_MAX = 1.8          # クロの1着率が市場の見立ての1.8倍以上の艇は1着で買わない（2026-12-10 オーナー了承）
+MIN_COURSE_N = 20            # そのコースの出走がこれ未満の艇は1着で買わない（データ不足ルール、2026-12-10）
+
+
+def market_head(odds: dict) -> dict[int, float]:
+    """3連単オッズから市場の1着率（1着ごとの 1/オッズ の合計を正規化）."""
+    m = {h: 0.0 for h in range(1, 7)}
+    for k, o in odds.items():
+        if k.startswith("t") and o and o == o and o > 0:
+            m[int(k[1])] += 1 / o
+    s = sum(m.values()) or 1
+    return {h: v / s for h, v in m.items()}
+
+
+def head_skips(p: dict[int, float], mk: dict[int, float] | None, cn: dict[int, float] | None) -> dict[int, str]:
+    """1着で買わない艇と理由（データ不足／市場との食い違い）."""
+    out = {}
+    for h, v in p.items():
+        n = (cn or {}).get(h)
+        if n is not None and n == n and n < MIN_COURSE_N:
+            out[h] = f"データ不足：{h}号艇は{h}コースの出走が{int(n)}走しかないため、1着の組は買いません"
+        elif mk and mk.get(h, 0) > 0 and v / mk[h] >= MKT_RATIO_MAX and v >= 0.05:
+            out[h] = f"{h}号艇の1着はクロ{v*100:.0f}%・市場{mk[h]*100:.0f}%で食い違いが大きく、1着の組は買いません"
+    return out
+
+
+def course_n(jcd: int, rno: int) -> dict[int, float]:
+    """艇番ごとの、その枠のコースでの出走数（前日まで）."""
+    if not CTX:
+        return {}
+    r = CTX["rows"]
+    g = r[(r["jcd"] == jcd) & (r["rno"] == rno)]
+    return {int(w): float(n) for w, n in zip(g["waku"], g["c_n"])}
 
 
 def plan(cands, kind, target=None, max_n=None, head=None):
@@ -503,7 +538,9 @@ def _rec(x):
             "sel": [[c, round(o, 1), s] for (_, c, _, o, _), s in zip(x["sel"], st)]}
 
 
-def plan_message(cands, p, force=False):
+def plan_message(cands, p, force=False, skips=None):
+    skips = skips or {}
+    cands = [x for x in cands if int(x[1][0]) not in skips]
     plans = [x for x in (plan(cands, k) for k in KINDS) if x]
     ok = [x for x in plans if x["hit"] >= HIT_TARGET * 0.9 and x["syn_d"] >= SYN_MIN]
     # 正式な条件（2026-12-10 から、オーナー指定）：的中率15%以上・期待値1.2以上（100円単位に丸めた後）・10点まで。
@@ -511,9 +548,10 @@ def plan_message(cands, p, force=False):
     rel, tried = [], []
     for kind in KINDS:
         for head in (None, 1, 2, 3, 4, 5, 6):
-            for th in (0.15, 0.20, 0.25, 0.30, 0.35, 0.40):
-                x = plan(cands, kind, th, max_n=OFFICIAL_MAX_N, head=head)
-                if not x or x["hit"] < th * 0.95:
+            for th, mx in [(t, OFFICIAL_MAX_N) for t in (0.15, 0.20, 0.25, 0.30, 0.35, 0.40)] + \
+                          [(t, WIDE_MAX_N) for t in (0.40, 0.45, 0.50, 0.60)]:
+                x = plan(cands, kind, th, max_n=mx, head=head)
+                if not x or x["hit"] < th * 0.95 or sum(_stakes(x["sel"])) > BUDGET:
                     continue
                 tried.append(x)
                 if x["hit"] >= RELAX_HIT_MIN and x["ev"] >= RELAX_EV_MIN:
@@ -537,6 +575,8 @@ def plan_message(cands, p, force=False):
             lines.append(f"・{c}　{o:.1f}倍　{s:,}円")
     else:
         lines.append("🙅 **見送り**：オッズが低すぎて、買うと損になる判断です")
+        for v in skips.values():
+            lines.append(f"⚠ {v}")
         for x in plans:
             lines.append(f"（{x['kind']}：いちばん良い組でも的中率{x['hit']*100:.0f}%・期待値{x.get('ev', x['hit'] * x['syn_d']):.2f}で、"
                          f"基準（的中率{RELAX_HIT_MIN*100:.0f}%以上・期待値{RELAX_EV_MIN}以上）に届かず）")

@@ -55,7 +55,8 @@ def main(hd: str, web: bool):
             if od and od == od:
                 pr = tt.get((a, bb, c), 0.0)
                 cands.append(("3連単", f"{a}-{bb}-{c}", pr, float(od), pr * float(od) * picks.DROP))
-        picks.plan_message(cands, p)
+        od = {k: float(v) for k, v in row.items() if str(k).startswith('t') and v == v and v}
+        picks.plan_message(cands, p, skips=picks.head_skips(p, picks.market_head(od), picks.course_n(*key)))
         x = picks.LAST.get("rel")
         if x:
             buys.append((key, r, x))
