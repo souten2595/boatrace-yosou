@@ -1,6 +1,8 @@
 name: tide-fetch
-# 検証用：気象庁の潮位表（推算）を取得して data/tide/ に保存（作業ブランチへの push で1回だけ動く）
+# 気象庁の潮位表（推算）を取得して data/tide/ に保存。毎月1日（翌年分が公開されたら取り込む）
 on:
+  schedule:
+    - cron: "40 1 1 * *"   # 毎月1日 10:40 JST
   push:
     branches: ["claude/**"]
     paths: ["tools/fetch_tide.py", ".github/workflows/tide-fetch.yml"]
@@ -22,4 +24,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/tide
-          git commit -m "潮位表（気象庁・推算）" && git push || echo nothing
+          git commit -m "潮位表（気象庁・推算）" || exit 0
+          for i in 1 2 3; do git pull -q --rebase && git push && break; sleep 10; done

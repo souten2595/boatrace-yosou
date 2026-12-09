@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -40,6 +41,52 @@ JCD_PREF = {1: "群馬", 2: "埼玉", 3: "東京", 4: "東京", 5: "東京", 6: 
             18: "山口", 19: "山口", 20: "福岡", 21: "福岡", 22: "福岡", 23: "佐賀", 24: "長崎"}
 SFEATS = ["s_n", "s_avg", "s_win", "s_top2", "s_last", "s_bad", "s_avg_rank", "s_avg_diff"]
 FFEATS = ["f_term", "f_days", "jimoto"]
+TFEATS = ["t_lvl", "tide_in_c"]  # 潮位（干満のある15場。reports/extra_factors.md）
+TIDE_DIR = Path(__file__).resolve().parent.parent / "data" / "tide"
+_TIDE = {}
+
+
+def _tide_tables():
+    if "h" not in _TIDE:
+        f = TIDE_DIR / "hourly.parquet"
+        if not f.exists():
+            _TIDE["h"] = None
+        else:
+            t = pd.read_parquet(f)
+            t["ts"] = (pd.to_datetime(t["date"]).astype("datetime64[s]").astype("int64") / 3600.0
+                       + t["hour"].astype(float))
+            _TIDE["h"] = t.sort_values(["jcd", "ts"])
+            _TIDE["mu"] = t.groupby("jcd")["tide"].agg(["mean", "std"])
+            sl = pd.read_csv(TIDE_DIR / "slope.csv")
+            _TIDE["slope"] = dict(zip(sl["jcd"].astype(int), sl["slope"]))
+    return _TIDE
+
+
+def add_tide(x: pd.DataFrame) -> pd.DataFrame:
+    """発走（締切＋2分）の潮位（場ごとに標準化）と、場別の1コースへの効き（傾き×潮位）.
+    傾きは学習期間（〜2025-06）の1コース1着率から求めた固定値（data/tide/slope.csv）."""
+    x["t_lvl"] = np.nan
+    x["tide_in_c"] = np.nan
+    tb = _tide_tables()
+    if tb["h"] is None or "deadline" not in x:
+        return x
+    hm = x["deadline"].astype(str).str.extract(r"(\d+):(\d+)").astype(float)
+    q = (pd.to_datetime(x["date"]).astype("datetime64[s]").astype("int64") / 3600.0
+         + hm[0] + (hm[1] + 2) / 60).values
+    jc = x["jcd"].astype(int).values
+    lv = np.full(len(x), np.nan)
+    for j in np.unique(jc):
+        if j not in tb["mu"].index:
+            continue
+        tt = tb["h"][tb["h"]["jcd"] == j]
+        m = (jc == j) & ~np.isnan(q)
+        ok = m & (q >= tt["ts"].iloc[0]) & (q <= tt["ts"].iloc[-1])
+        lv[ok] = (np.interp(q[ok], tt["ts"].values, tt["tide"].values.astype(float))
+                  - tb["mu"].loc[j, "mean"]) / tb["mu"].loc[j, "std"]
+    x["t_lvl"] = lv
+    ti = pd.Series(jc).map(tb["slope"]).values * lv
+    x["tide_in_c"] = np.where(x["course"].values == 1, ti, -ti / 5)
+    return x
 
 
 def _series(s) -> tuple:
@@ -154,6 +201,7 @@ def build(rows: pd.DataFrame, races: pd.DataFrame | None, hc: pd.DataFrame, ht: 
     # 内側隣の艇とのST差（壁）
     x = x.sort_values(["date", "jcd", "rno", "waku"])
     x["st_vs_inner"] = x.groupby(["date", "jcd", "rno"])["c_st"].shift(1) - x["c_st"]
+    x = add_tide(x)
     x["kind"] = x["race_name"].map(_race_kind) if "race_name" in x else 0
     if "deadline" in x:
         x["hour"] = x["deadline"].astype(str).str[:2].astype(float)
@@ -172,7 +220,7 @@ FEATS = ["waku", "jcd", "cls", "age", "weight", "nat_win", "nat_2r", "loc_win", 
          "nat_win_rank", "nat_win_diff", "loc_win_rank", "motor_2r_rank", "motor_2r_diff",
          "c_win_rank", "c_win_diff", "a_st_rank", "c_st_rank", "c_st_diff",
          "in_nat_win", "in_c_win", "in_c_st", "in_cls", "in_motor_2r", "st_vs_in", "st_vs_inner",
-         "kind", "hour"] + motor.MFEATS + SFEATS + FFEATS
+         "kind", "hour"] + motor.MFEATS + SFEATS + FFEATS + TFEATS
 
 
 def training_frame():

@@ -1,4 +1,4 @@
-"""気象庁の潮位表（推算潮位・毎時）を、潮の干満がある場の近くの地点について取得する（検証用、GitHub Actions で実行）.
+"""気象庁の潮位表（推算潮位・毎時）を、潮の干満がある場の近くの地点について取得する（GitHub Actions で毎月1回。本番の予想の潮位に使う）.
 
 出力: data/tide/stations.csv（地点一覧）, data/tide/hourly.parquet（jcd, stn, date, hour, tide[cm]）
 """
@@ -62,7 +62,7 @@ def main():
         print(j, st.loc[i, "name"], st.loc[i, "stn"], round(float(np.sqrt(d[i]) * 111), 1), "km")
     parts = []
     for stn in sorted(set(pick.values())):
-        for y in range(2022, 2027):
+        for y in range(2022, pd.Timestamp.now().year + 2):  # 翌年分は公開されていれば取る
             u = f"https://www.data.jma.go.jp/kaiyou/data/db/tide/suisan/txt/{y}/{stn}.txt"
             r = requests.get(u, headers=UA, timeout=60)
             print(u, r.status_code, flush=True)
