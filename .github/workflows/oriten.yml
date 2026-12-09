@@ -1,0 +1,28 @@
+name: oriten
+# 各場のオリジナル展示（一周・まわり足・直線）を夜間に集める。前日分も過去分もここで（新しい日から順に）
+on:
+  schedule:
+    - cron: "10 16 * * *"   # 01:10 JST 〜 06:40
+  workflow_dispatch:
+    inputs:
+      limit: {description: "動作確認：取得するページ数（空なら本番）", required: false, default: "8"}
+permissions:
+  contents: write
+concurrency:
+  group: oriten
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r requirements.txt
+      - name: Collect
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "${{ inputs.limit }}" ]; then python -m boatdata.oriten --limit ${{ inputs.limit }}; exit 0; fi
+          python -m boatdata.oriten --until 06:40
