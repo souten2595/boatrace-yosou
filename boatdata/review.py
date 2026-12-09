@@ -26,6 +26,7 @@ from .notify import send
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "review" / "daily"
+SEND = False   # 答え合わせを Discord に送るか
 BUCKETS = [(0, 10, "〜10倍"), (10, 30, "10〜30倍"), (30, 100, "30〜100倍"), (100, 1e9, "100倍〜")]
 
 
@@ -208,7 +209,7 @@ def run(d: str, web: bool = False):
     summ["drops"] = dr
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{d}.json").write_text(json.dumps(summ, ensure_ascii=False, indent=1))
-    if web or not sent_tonight:
+    if SEND and (web or not sent_tonight):   # 答え合わせは Discord に送らない（2026-12-10 オーナー指定「Discord は予想だけ」）
         send(message(d, summ))
 
 

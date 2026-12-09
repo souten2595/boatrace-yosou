@@ -597,13 +597,13 @@ def plan_message(cands, p, force=False, skips=None):
 
 
 LOG, SAVED = [], [time.time()]
-PENDING = []          # [送る時刻, 判断の記録]：買ったレースの振り返り待ち
-REVIEW_AFTER = 30     # 締切から何分後に振り返りを送るか（2026-12-10 オーナー指定「30分後とか」）
+PENDING = []          # [作る時刻, 判断の記録]：買ったレースの振り返り待ち
+REVIEW_AFTER = 30     # 締切から何分後に振り返りを作るか（2026-12-10 オーナー指定「30分後とか」）
 REVIEW_GIVEUP = 90    # 結果が出ないまま締切からこの分数を過ぎたらあきらめる
 
 
 def flush_reviews(hd: str, wait: bool = False):
-    """送る時刻を過ぎた振り返りを、結果ページから着順・配当を取って Discord へ（wait=True なら残りを待って全部送る）."""
+    """時刻を過ぎた振り返りを、結果ページから着順・配当を取って data/review/races/ に保存（wait=True なら残りを待って全部）."""
     from . import review
     while PENDING:
         for item in list(PENDING):
@@ -617,8 +617,10 @@ def flush_reviews(hd: str, wait: bool = False):
                 r = {}
             late = live.now() > due + timedelta(minutes=REVIEW_GIVEUP - REVIEW_AFTER)
             if r.get("t") or late:
-                try:
-                    send(review.race_review(x, r))
+                try:   # Discord には送らない（2026-12-10 オーナー指定「振り返りはクロの中だけ、Discord は予想だけ」）
+                    f = ROOT / "data" / "review" / "races" / f"{hd[:4]}-{hd[4:6]}" / f"{hd}_{x['jcd']:02d}_{x['rno']:02d}.md"
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    f.write_text(review.race_review(x, r) + "\n")
                 except Exception as e:  # noqa: BLE001
                     print("race review failed", e, flush=True)
                 PENDING.remove(item)
@@ -641,6 +643,7 @@ def save_log(hd: str):
     p.write_text(json.dumps(LOG, ensure_ascii=False, separators=(",", ":")))
     LOG.clear()
     subprocess.run(["git", "add", str(p)], cwd=ROOT)
+    subprocess.run(["git", "add", str(ROOT / "data" / "review" / "races")], cwd=ROOT)
     subprocess.run(["git", "commit", "-qm", f"判断の記録 {p.name}"], cwd=ROOT)
     for _ in range(3):
         subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
