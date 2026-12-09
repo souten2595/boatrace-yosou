@@ -70,10 +70,10 @@ def links(name, u):
 
 
 st, h = get("https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/index.htm")
-print("===== 蒲郡 dirs", sorted(set(re.findall(r"kyogihtml/([\w]+)/([a-z_]+)(\d{10})?", h)))[:80])
+print("===== 蒲郡 tenji refs", sorted(set(re.findall(r"[^\s\"']*(?:tenji|b_time)[^\s\"']*", h)))[:30])
 time.sleep(3)
-st, h = get("https://www.kiryu-kyotei.com/sp/page/yosou/js/yosou.js?ver=2.0.5")
-print("===== 桐生 js", st, len(h))
-for m in re.finditer(r".{0,80}(?:url|ajax|\.php|cyokuzen).{0,120}", h):
-    print("  ", m.group(0).strip()[:220])
-time.sleep(3)
+base = "https://www.gamagori-kyotei.com/asp/gamagori/kyogi/kyogihtml/tenji/"
+for f in ["tenji2026120901.htm", "tenji202612090701.htm", "tenji20261209070101.htm", "tenji2026120907.htm"]:
+    st, h2 = get(base + f)
+    print("  try", f, st, len(h2), re.sub(r"\s+", " ", BeautifulSoup(h2, "html.parser").get_text(" "))[:300] if h2 else "")
+    time.sleep(3)
