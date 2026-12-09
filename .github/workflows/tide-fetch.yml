@@ -1,0 +1,25 @@
+name: tide-fetch
+# 検証用：気象庁の潮位表（推算）を取得して data/tide/ に保存（作業ブランチへの push で1回だけ動く）
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["tools/fetch_tide.py", ".github/workflows/tide-fetch.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pandas pyarrow requests numpy
+      - run: python tools/fetch_tide.py
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/tide
+          git commit -m "潮位表（気象庁・推算）" && git push || echo nothing
