@@ -437,11 +437,17 @@ def _stakes(sel):
     return st
 
 
-def plan(cands, kind):
+RELAX_DATES = {"20261209"}   # 緩和した条件で通知する日（オーナー指定 2026-12-09：当日のみ）
+RELAX_HIT_MIN = 0.25         # 緩和：的中率25%以上
+RELAX_EV_MIN = 1.1           # 緩和：的中率×合成オッズ（下落見込み後）1.1以上 ＝ 今のオッズで約1.22以上
+
+
+def plan(cands, kind, target=None):
+    target = target or HIT_TARGET
     pool = sorted([x for x in cands if x[0] == kind], key=lambda x: -x[2])  # 当たりやすい順
     sel, hit = [], 0.0
     for x in pool:
-        if hit >= HIT_TARGET or len(sel) >= MAX_TICKETS:
+        if hit >= target or len(sel) >= MAX_TICKETS:
             break
         sel.append(x); hit += x[2]
     if not sel:
@@ -454,6 +460,13 @@ def plan(cands, kind):
 def plan_message(cands, p, force=False):
     plans = [x for x in (plan(cands, "3連単"), plan(cands, "3連複")) if x]
     ok = [x for x in plans if x["hit"] >= HIT_TARGET * 0.9 and x["syn_d"] >= SYN_MIN]
+    if live.now().strftime("%Y%m%d") in RELAX_DATES:
+        for kind in ("3連単", "3連複"):
+            for th in (0.25, 0.30, 0.33, 0.36, 0.40):
+                x = plan(cands, kind, th)
+                if x and x["hit"] >= RELAX_HIT_MIN and x["hit"] * x["syn_d"] >= RELAX_EV_MIN:
+                    ok.append(x)
+                    plans.append(x)
     if force and not ok:
         ok = plans
     lines = []
