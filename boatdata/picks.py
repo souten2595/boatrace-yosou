@@ -439,9 +439,9 @@ def _stakes(sel):
 
 
 KINDS = ("3連単",)          # 買い目に使う券種（2026-12-09 夜から3連単のみ。オーナー指定）
-RELAX_DATES = {"20261209"}   # 緩和した条件で通知する日（オーナー指定 2026-12-09：当日のみ）
-RELAX_HIT_MIN = 0.25         # 緩和：的中率25%以上
-RELAX_EV_MIN = 1.1           # 緩和：的中率×合成オッズ（下落見込み後）1.1以上 ＝ 今のオッズで約1.22以上
+SHOW_LONGS = False           # 大穴の追加提案（2026-12-09 夜からいったん止める。オーナー指定）
+RELAX_HIT_MIN = 0.25         # 正式な条件（2026-12-09 夜から）：的中率25%以上
+RELAX_EV_MIN = 1.1           # 正式な条件：的中率×合成オッズ（下落見込み後）1.1以上 ＝ 今のオッズで約1.22以上
 
 
 def plan(cands, kind, target=None):
@@ -482,9 +482,8 @@ def plan_message(cands, p, force=False):
     LAST.clear()
     LAST.update(cur=_rec(max(ok, key=lambda x: x["syn_d"] * x["hit"]) if ok else None),
                 rel=_rec(max(rel, key=lambda x: x["syn_d"] * x["hit"]) if rel else None))
-    if live.now().strftime("%Y%m%d") in RELAX_DATES:
-        ok += rel
-        plans += rel
+    # 2026-12-09 夜から、ゆるめた条件を正式な条件にした（オーナー指定）。旧条件（cur）は比べるために記録だけ続ける
+    ok = list(rel)
     if force and not ok:
         ok = plans
     lines = []
@@ -498,9 +497,12 @@ def plan_message(cands, p, force=False):
         for (k, c, pr, o, ev), s in sorted(zip(best["sel"], st), key=lambda z: [int(x) for x in z[0][1].replace("=", "-").split("-")]):
             lines.append(f"・{c}　{o:.1f}倍　{s:,}円")
     else:
-        lines.append("🙅 **見送り**：オッズが下がりすぎで、買うと損になる判断です")
+        lines.append("🙅 **見送り**：オッズが低すぎて、買うと損になる判断です")
         for x in plans:
-            lines.append(f"（{x['kind']}：的中率{x['hit']*100:.0f}%の組で合成オッズ{x['syn_d']:.1f}倍、4倍に届かず）")
+            lines.append(f"（{x['kind']}：的中率{x['hit']*100:.0f}%の組で合成オッズ{x['syn_d']:.1f}倍、"
+                         f"{RELAX_EV_MIN / max(x['hit'], 1e-9):.1f}倍に届かず）")
+    if not SHOW_LONGS:      # 大穴の追加提案は 2026-12-09 夜からいったん止めている（オーナー指定）
+        return "\n".join(lines)
     chosen = {c for x in ok for _, c, _, _, _ in x["sel"]} if ok else set()
     longs = sorted([x for x in cands if x[3] >= LONG_ODDS and x[4] >= LONG_EV and x[2] >= 0.004
                     and x[1] not in chosen], key=lambda x: -x[4])[:3]

@@ -1,6 +1,6 @@
 """毎朝の答え合わせ（前日分）.
 
-1. 締切前の判断の成績：今の条件・緩和した条件それぞれで「買い」だったレースを、実際の配当で集計
+1. 締切前の判断の成績：今の条件（rel）・旧条件（cur、参考）それぞれで「買い」だったレースを、実際の配当で集計
 2. オッズの下がり幅：締切7分前（pre）・締切直前（last）に記録したオッズと、確定配当を比べる（的中した組で）
 結果は data/review/daily/<日付>.json に保存し、Discord に短くまとめて送る。これまでの累計も出す。
 
@@ -137,7 +137,7 @@ def run(d: str, web: bool = False):
 
 def message(d: str, s: dict) -> str:
     L = [f"📊 **{d[4:6]}/{d[6:]}の答え合わせ**（締切前の判断を実際の配当で）"]
-    for rule, name in (("cur", "今の条件（33%・合成4倍）"), ("rel", "緩和した条件（25%〜・的中率×合成1.22）")):
+    for rule, name in (("rel", "今の条件（的中率25%〜・的中率×合成1.22）"), ("cur", "旧条件（33%・合成4倍）・参考")):
         x = s[rule]
         roi = f"{x['back'] / x['spent'] * 100:.0f}%" if x["spent"] else "-"
         L.append(f"・{name}：{x['races']}レース、的中{x['hit']}、回収率 **{roi}**（{x['spent']:,}円→{x['back']:,}円）")
@@ -153,7 +153,7 @@ def message(d: str, s: dict) -> str:
         alldr += y.get("drops", [])
     L.append("")
     L.append("**これまでの累計**")
-    for rule, name in (("cur", "今の条件"), ("rel", "緩和")):
+    for rule, name in (("rel", "今の条件"), ("cur", "旧条件")):
         n, sp, bk = tot[rule]
         L.append(f"・{name}：{n}レース、回収率 {bk / sp * 100:.0f}%" if sp else f"・{name}：まだ買いなし")
     if alldr:
