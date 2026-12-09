@@ -246,6 +246,45 @@ def message(d: str, s: dict) -> str:
     return "\n".join(L)
 
 
+def race_review(x: dict, r: dict) -> str:
+    """買ったレース1つの短い振り返り（レース後すぐ Discord へ。x＝判断の記録、r＝parse_result の結果）."""
+    pl = x["rel"]
+    name = f"{JCD[x['jcd']]}{x['rno']}R"
+    t = r.get("t")
+    if not t:
+        return f"🔁 {name} の振り返り：結果がまだ出ていません（不成立・返還の可能性）"
+    sp, bk = score(pl, r)
+    sel = [c for c, _, _ in pl["sel"]]
+    heads = sorted({int(c[0]) for c in sel})
+    win = int(t[0])
+    if bk:
+        verdict = f"◎ 的中 {bk:,}円（{sp:,}円→回収率 {bk / sp * 100:.0f}%）"
+    elif win not in heads:
+        verdict = "× 1着で外れ"
+    elif not any(c[:3] == t[:3] for c in sel):
+        verdict = "× 2着で外れ"
+    else:
+        verdict = "× 3着で外れ"
+    L = [f"🔁 **{name} の振り返り**：{verdict}",
+         f"結果 {t}（{r.get('tp', 0) * 100:,.0f}円）" + (f"・{r['kimarite']}" if r.get("kimarite") else "")]
+    L.append(f"買い：{'・'.join(map(str, heads))}号艇1着 {len(sel)}点（的中率{pl['hit'] * 100:.0f}%・合成{pl['syn']:.1f}倍）")
+    p, mk = x.get("p") or {}, x.get("mk") or {}
+    g = lambda d, w: d.get(w, d.get(str(w)))  # noqa: E731
+    pc = lambda v: "-" if v is None else f"{v * 100:.0f}%"  # noqa: E731
+    if p:
+        h = heads[0]
+        ln = f"1着の見立て：{h}号艇 クロ{pc(g(p, h))}・市場{pc(g(mk, h))}"
+        if win != h:
+            ln += f"／勝った{win}号艇 クロ{pc(g(p, win))}・市場{pc(g(mk, win))}"
+        L.append(ln)
+    sts = {w: r.get(f"st{w}") for w in range(1, 7) if r.get(f"st{w}") is not None}
+    if sts:
+        top = min(sts, key=lambda w: sts[w])
+        cs = "".join(str(w) for w in sorted(range(1, 7), key=lambda w: r.get(f"course{w}") or 9))
+        L.append(f"スタート：最速 {top}号艇 {sts[top]:.2f}".replace("0.", ".") + (f"／進入 {cs}" if cs != "123456" else ""))
+    return "\n".join(L)
+
+
 def nightly(d: str) -> str:
     """夜のレポート用の要点（買ったレースごとの結果と、1着のクロ／市場の見立て）。Discord には送らない."""
     f = OUT / f"{d}.json"

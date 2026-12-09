@@ -597,6 +597,36 @@ def plan_message(cands, p, force=False, skips=None):
 
 
 LOG, SAVED = [], [time.time()]
+PENDING = []          # [送る時刻, 判断の記録]：買ったレースの振り返り待ち
+REVIEW_AFTER = 30     # 締切から何分後に振り返りを送るか（2026-12-10 オーナー指定「30分後とか」）
+REVIEW_GIVEUP = 90    # 結果が出ないまま締切からこの分数を過ぎたらあきらめる
+
+
+def flush_reviews(hd: str, wait: bool = False):
+    """送る時刻を過ぎた振り返りを、結果ページから着順・配当を取って Discord へ（wait=True なら残りを待って全部送る）."""
+    from . import review
+    while PENDING:
+        for item in list(PENDING):
+            due, x = item
+            if live.now() < due:
+                continue
+            try:
+                r = review.parse_result(live.get(f"{live.BASE}/raceresult?rno={x['rno']}&jcd={x['jcd']:02d}&hd={hd}"))
+            except Exception as e:  # noqa: BLE001
+                print("race review fetch failed", x["jcd"], x["rno"], e, flush=True)
+                r = {}
+            late = live.now() > due + timedelta(minutes=REVIEW_GIVEUP - REVIEW_AFTER)
+            if r.get("t") or late:
+                try:
+                    send(review.race_review(x, r))
+                except Exception as e:  # noqa: BLE001
+                    print("race review failed", e, flush=True)
+                PENDING.remove(item)
+            else:
+                item[0] = live.now() + timedelta(minutes=5)   # 結果がまだなら5分後にもう一度
+        if not wait or not PENDING:
+            return
+        time.sleep(60)
 
 
 def save_log(hd: str):
@@ -680,11 +710,15 @@ def loop(until_hhmm: str):
                 if LAST:
                     LOG.append({"date": hd, "jcd": r["jcd"], "rno": r["rno"], "target": r.get("target"),
                                 "at": live.now().strftime("%H:%M:%S"), "notified": bool(msg), **LAST})
+                    if LOG[-1].get("rel") and bool(msg):   # 買ったレースはレース後に振り返りを送る
+                        PENDING.append([t + timedelta(minutes=REVIEW_AFTER), dict(LOG[-1])])
                     LAST.clear()
                 if (time.time() - SAVED[0]) > 3600:
                     save_log(hd)
                 done.add(key)
+        flush_reviews(hd)
         time.sleep(20)
+    flush_reviews(hd, wait=True)
     save_log(hd)
     if len(done) >= len(races):
         tonight_review(hd, races)          # その日の全レースを済ませた回が答え合わせを送る
