@@ -138,7 +138,14 @@ def decide(race: dict, hd: str) -> str:
         cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
 
     msg_plan = plan_message(cands, p, force=race.get('force', False))
-    view = make_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}))
+    info = race_info(jcd, rno)
+    try:
+        view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt) if info else None
+    except Exception as e:  # noqa: BLE001
+        print("detail_view failed", e, flush=True)
+        view = None
+    if not view:
+        view = make_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}))
     tag = "🔎 全レース検索でヒット\n" if not tgt else ""
     head = f"{tag}🚤 {JCD[jcd]}{rno}R（{race['deadline']}締切）{race.get('race_name','')}"
     if tgt:
@@ -147,6 +154,141 @@ def decide(race: dict, hd: str) -> str:
     if race.get("only_buy") and "✅" not in msg_plan:
         return ""      # 全レース検索は条件を満たしたときだけ通知
     return msg
+
+
+CLS = {1: "A1", 2: "A2", 3: "B1", 4: "B2"}
+
+
+def race_info(jcd: int, rno: int) -> dict:
+    """朝の特徴（選手の地力・コース別成績・平均ST・モーター）を艇番ごとに."""
+    if not CTX:
+        return {}
+    r = CTX["rows"]
+    g = r[(r["jcd"] == jcd) & (r["rno"] == rno)]
+    out = {}
+    for _, x in g.iterrows():
+        out[int(x["waku"])] = {k: (None if x.get(k) is None or x.get(k) != x.get(k) else x.get(k)) for k in (
+            "cls", "nat_win", "loc_win", "c_win", "c_top2", "c_st", "a_st", "motor_no", "motor_2r",
+            "m_res", "m_res30", "m_tres30", "m_res_rank")}
+    return out
+
+
+def _lv(v, good, bad):
+    return "良い" if v is not None and v >= good else ("悪い" if v is not None and v <= bad else "平均的")
+
+
+def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None):
+    """詳しい見解：本命／展示／地力／モーター／他の艇／水面／展開／結論（オーナー指定 2026-12-09）."""
+    L = []
+    ex = {w: before.get(f"ex_st{w}") for w in range(1, 7)}
+    course = {w: before.get(f"ex_course{w}") or w for w in range(1, 7)}
+    tj = {w: before.get(f"tenji{w}") for w in range(1, 7) if before.get(f"tenji{w}")}
+    fav = max(p, key=p.get)
+    w = tgt or fav
+    n = lambda k: f"{k}号艇{nm.get(k, '')}"  # noqa: E731
+    head = f"本命は{n(fav)}。直前情報を入れた1着率は{p[fav]*100:.0f}%（朝の予想{p0.get(fav, 0)*100:.0f}%）。"
+    if tgt and tgt != fav:
+        head += f"狙いの{n(tgt)}は{p[tgt]*100:.0f}%（朝{p0.get(tgt, 0)*100:.0f}%）。"
+    L.append(head)
+
+    # 展示（スタートと足）
+    a = info.get(w, {})
+    avg = a.get("c_st") or a.get("a_st") or (avg_st or {}).get(str(w))
+    parts = []
+    if ex.get(w) is not None:
+        e = abs(ex[w])
+        t = f"スタート展示は{'F' if ex[w] < 0 else ''}.{int(round(e*100)):02d}"
+        if avg:
+            if e <= avg - 0.04:
+                t += f"。{course[w]}コースの本番平均.{int(round(avg*100)):02d}より踏み込めている"
+            elif e >= avg + 0.04:
+                t += f"。本番平均.{int(round(avg*100)):02d}より遅く、展示は様子見の可能性"
+            else:
+                t += f"で、本番平均.{int(round(avg*100)):02d}とほぼ同じ。いつもどおり"
+        parts.append(t)
+    if tj and w in tj:
+        order = sorted(tj, key=tj.get)
+        rank = order.index(w) + 1
+        if rank == 1 and len(order) > 1:
+            parts.append(f"展示タイムは{tj[w]:.2f}で1番、2番手に{tj[order[1]] - tj[w]:.2f}秒差")
+        else:
+            parts.append(f"展示タイムは{tj[w]:.2f}で{rank}番手（1番は{order[0]}号艇の{tj[order[0]]:.2f}）")
+    if parts:
+        L.append(f"・展示：{n(w)}の" + "。".join(parts) + "。")
+
+    # 選手の地力
+    if a:
+        cls = CLS.get(int(a["cls"])) if a.get("cls") else None
+        t = f"・地力：{n(w)}は" + (f"{cls}・" if cls else "") + (f"全国勝率{a['nat_win']:.2f}" if a.get("nat_win") else "")
+        if a.get("c_win") is not None:
+            t += f"、{course[w]}コースの1着率{a['c_win']*100:.0f}%・2連対率{(a.get('c_top2') or 0)*100:.0f}%"
+        nat = {k: v.get("nat_win") or 0 for k, v in info.items()}
+        if nat:
+            top = max(nat, key=nat.get)
+            if top != w:
+                t += f"。メンバー最上位は{n(top)}（勝率{nat[top]:.2f}）"
+            else:
+                t += "で、メンバーで一番の実力"
+        L.append(t + "。")
+
+    # モーター（選手の腕を差し引いた本来の力）
+    if a.get("motor_no"):
+        t = (f"・モーター：{n(w)}の{int(a['motor_no'])}号機は、公表の2連率{a.get('motor_2r') or 0:.0f}%。"
+             f"選手の腕を差し引いた本来の力は{_lv(a.get('m_res'), 0.04, -0.04)}、直近30日は{_lv(a.get('m_res30'), 0.04, -0.04)}")
+        best = max(info, key=lambda k: info[k].get("m_res") or -9)
+        if best != w and (info[best].get("m_res") or 0) >= 0.04:
+            t += f"。本来の力が一番強いのは{n(best)}の{int(info[best]['motor_no'])}号機"
+        L.append(t + "。")
+
+    # 他の艇の気配
+    others = []
+    for k in range(1, 7):
+        if k == w or ex.get(k) is None:
+            continue
+        av = (info.get(k) or {}).get("c_st") or (info.get(k) or {}).get("a_st")
+        e = abs(ex[k])
+        if av and e <= av - 0.05:
+            others.append(f"{n(k)}は展示.{int(round(e*100)):02d}で平均.{int(round(av*100)):02d}より踏み込めている")
+        elif av and e >= av + 0.06:
+            others.append(f"{n(k)}は展示.{int(round(e*100)):02d}と遅め")
+    if tj:
+        best_t = min(tj, key=tj.get)
+        if best_t != w:
+            others.append(f"展示タイム1番は{n(best_t)}（{tj[best_t]:.2f}）で足は上位")
+    if others:
+        L.append("・他の艇：" + "。".join(others[:3]) + "。")
+
+    # 水面
+    wind, wave = before.get("wind"), before.get("wave")
+    if wind is not None:
+        t = f"・水面：風{wind:.0f}m" + (f"・波{wave:.0f}cm" if wave is not None else "")
+        if wind >= 5:
+            t += "。ターンが流れやすく、2・3着は荒れる可能性あり"
+        elif wind <= 2:
+            t += "で穏やか。実力どおりの決着になりやすい"
+        else:
+            t += "で影響は小さめ"
+        L.append(t + "。")
+
+    # 展開と結論（従来の文章を流用）
+    base = make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st)
+    i = base.find("展開")
+    if i >= 0:
+        j = min([k for k in (base.find("風", i), base.find("オッズとの", i), base.find("ただし", i)) if k > 0] or [len(base)])
+        t = base[i:j]
+        if tt:
+            sc = {}
+            for (x, y, z), v in tt.items():
+                if x == fav:
+                    sc[y] = sc.get(y, 0) + v
+                    sc[z] = sc.get(z, 0) + v
+            cand = [k for k in sorted(sc, key=sc.get, reverse=True)][:2]
+            if cand:
+                t += f"2・3着の候補は{'と'.join(n(k) for k in cand)}。"
+        L.append("・" + t)
+    L.append("・結論：" + ("オッズとの釣り合いも取れていて、買いの判断。" if "✅" in plan_text
+                         else "人気が集まりすぎていて、買うと損になるので見送り。"))
+    return "\n".join(L)
 
 
 def _race_st(ex, avg):
