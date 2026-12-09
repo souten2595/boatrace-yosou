@@ -139,8 +139,14 @@ def parse_before(s: BeautifulSoup) -> dict:
                      "water": r"水温\s*([\d.]+)", "wave": r"波高\s*(\d+)cm"}.items():
         m = re.search(pat, txt)
         rec[key] = float(m.group(1)) if m else None
-    m = re.search(r"is-(?:wind|direction)(\d+)", str(s.select_one("[class*='weather1']") or ""))
+    # 風向きの矢印は is-wind<n>、場（コース）の向きの絵は is-direction<n>。
+    # 2026-12-09 夕方までの記録は is-direction を wind_dir に入れていた（場ごとに一定の値）。
+    # そのため course_dir が空の古い行の wind_dir は「場の向き」であり、風向きとしては使わない。
+    html = str(s)  # 気象欄の一部だけを拾うと片方しか入らないので、ページ全体から探す
+    m = re.search(r"is-wind(\d+)\b", html)
     rec["wind_dir"] = int(m.group(1)) if m else None
+    m = re.search(r"is-direction(\d+)\b", html)
+    rec["course_dir"] = int(m.group(1)) if m else None
     w = s.select_one("[class*='weather1_bodyUnitImage'][class*='is-weather']")
     m = re.search(r"is-weather(\d+)", " ".join(w.get("class", []))) if w else None
     rec["weather"] = int(m.group(1)) if m else None
@@ -293,6 +299,9 @@ if __name__ == "__main__":
         hd, jcd, rno = sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
         b, o = fetch_race(hd, jcd, rno, "pre")
         print(b)
+        s = get(f"{BASE}/beforeinfo?rno={rno}&jcd={jcd:02d}&hd={hd}")
+        print("weather classes:", sorted(set(re.findall(r"is-(?:wind|direction)[A-Za-z]*\d*", str(s)))))
+        print("weather text:", _n(s.select_one("[class*='weather1']").get_text(" "))[:200] if s.select_one("[class*='weather1']") else None)
         print({k: v for k, v in o.items() if k in ("t1-2-3", "t1-3-2", "t2-1-5", "f1=2=3", "f1=3=4", "f4=5=6")})
         print("3T filled:", sum(v is not None for k, v in o.items() if k.startswith("t")), "/ 120")
         print("3F filled:", sum(v is not None for k, v in o.items() if k.startswith("f")), "/ 20")
