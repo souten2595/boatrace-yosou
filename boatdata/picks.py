@@ -315,7 +315,7 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
             if nv is not None and course.get(k) == k and nv <= 0.50:
                 risk.append(f"{k}コースの{n(k)}は逃し率{nv*100:.0f}%と低く、インを残しにくい相手")
     if p.get(w, 0) < 0.5:
-        risk.append(f"{n(w)}でも1着率{p[w]*100:.0f}%で、2回に1回は負ける混戦")
+        risk.append(f"{n(w)}の1着率は{p[w]*100:.0f}%で、勝ち切るのは簡単ではない" if w != fav else f"本命の{n(w)}でも1着率{p[w]*100:.0f}%の混戦")
     if wind is not None and wind >= 5:
         risk.append("風が強く、ターンが流れてインが残しにくい")
     if risk:
