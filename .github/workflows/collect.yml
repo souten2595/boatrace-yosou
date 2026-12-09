@@ -50,3 +50,14 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m "data: ${{ steps.r.outputs.start }}〜${{ steps.r.outputs.end }}"
           git pull --rebase -q && git push
+      - name: Review yesterday
+        if: github.event_name == 'schedule'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          git pull -q --rebase || true
+          python -m boatdata.review
+          git add data/review
+          git diff --cached --quiet && exit 0
+          git commit -qm "答え合わせ ${{ steps.r.outputs.start }}"
+          git pull --rebase -q && git push

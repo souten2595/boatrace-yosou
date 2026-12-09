@@ -10,6 +10,8 @@ on:
     inputs:
       mode: {description: "loop か test", required: true, default: "test"}
       until: {description: "loop の終了時刻 HH:MM", required: false, default: "17:30"}
+permissions:
+  contents: write
 jobs:
   picks:
     runs-on: ubuntu-latest
@@ -33,6 +35,8 @@ jobs:
             python -m boatdata.picks test 20261208 13 12 all
             exit 0
           fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           u="${{ inputs.until }}"
           if [ -z "$u" ]; then
             case "${{ github.event.schedule }}" in

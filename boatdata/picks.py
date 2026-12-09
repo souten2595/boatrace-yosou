@@ -457,16 +457,32 @@ def plan(cands, kind, target=None):
     return {"kind": kind, "sel": sel, "hit": hit, "syn": syn, "syn_d": syn_d}
 
 
+LAST = {}   # 直近の判断（答え合わせ用に記録する）
+
+
+def _rec(x):
+    if not x:
+        return None
+    st = _stakes(x["sel"])
+    return {"kind": x["kind"], "hit": round(x["hit"], 4), "syn": round(x["syn"], 2),
+            "sel": [[c, round(o, 1), s] for (_, c, _, o, _), s in zip(x["sel"], st)]}
+
+
 def plan_message(cands, p, force=False):
     plans = [x for x in (plan(cands, "3連単"), plan(cands, "3連複")) if x]
     ok = [x for x in plans if x["hit"] >= HIT_TARGET * 0.9 and x["syn_d"] >= SYN_MIN]
+    rel = []
+    for kind in ("3連単", "3連複"):
+        for th in (0.25, 0.30, 0.33, 0.36, 0.40):
+            x = plan(cands, kind, th)
+            if x and x["hit"] >= RELAX_HIT_MIN and x["hit"] * x["syn_d"] >= RELAX_EV_MIN:
+                rel.append(x)
+    LAST.clear()
+    LAST.update(cur=_rec(max(ok, key=lambda x: x["syn_d"] * x["hit"]) if ok else None),
+                rel=_rec(max(rel, key=lambda x: x["syn_d"] * x["hit"]) if rel else None))
     if live.now().strftime("%Y%m%d") in RELAX_DATES:
-        for kind in ("3連単", "3連複"):
-            for th in (0.25, 0.30, 0.33, 0.36, 0.40):
-                x = plan(cands, kind, th)
-                if x and x["hit"] >= RELAX_HIT_MIN and x["hit"] * x["syn_d"] >= RELAX_EV_MIN:
-                    ok.append(x)
-                    plans.append(x)
+        ok += rel
+        plans += rel
     if force and not ok:
         ok = plans
     lines = []
@@ -491,6 +507,29 @@ def plan_message(cands, p, force=False):
         for k, c, pr, o, ev in longs:
             lines.append(f"・{k} {c}　{o:.1f}倍　100円")
     return "\n".join(lines)
+
+
+LOG, SAVED = [], [time.time()]
+
+
+def save_log(hd: str):
+    """判断の記録を小さなファイルで保存（答え合わせで使う。書き直さない）."""
+    import subprocess
+    SAVED[0] = time.time()
+    if not LOG:
+        return
+    d = ROOT / "data" / "review" / "picks"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / f"{hd}_{live.now():%H%M%S}.json"
+    p.write_text(json.dumps(LOG, ensure_ascii=False, separators=(",", ":")))
+    LOG.clear()
+    subprocess.run(["git", "add", str(p)], cwd=ROOT)
+    subprocess.run(["git", "commit", "-qm", f"判断の記録 {p.name}"], cwd=ROOT)
+    for _ in range(3):
+        subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
+        if subprocess.run(["git", "push", "-q"], cwd=ROOT).returncode == 0:
+            return
+        time.sleep(5)
 
 
 def loop(until_hhmm: str):
@@ -529,8 +568,15 @@ def loop(until_hhmm: str):
                 if msg:
                     send(msg)
                 print(msg or f"{key} 条件を満たさず（通知なし）", flush=True)
+                if LAST:
+                    LOG.append({"date": hd, "jcd": r["jcd"], "rno": r["rno"], "target": r.get("target"),
+                                "at": live.now().strftime("%H:%M:%S"), "notified": bool(msg), **LAST})
+                    LAST.clear()
+                if (time.time() - SAVED[0]) > 3600:
+                    save_log(hd)
                 done.add(key)
         time.sleep(20)
+    save_log(hd)
 
 
 if __name__ == "__main__":
