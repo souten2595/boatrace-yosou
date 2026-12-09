@@ -170,8 +170,12 @@ def decide(race: dict, hd: str) -> str:
         pr = sum(tt.get(k, 0.0) for k in permutations((a, b2, c2)))
         cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
 
-    skips = head_skips(p, market_head(odds), course_n(jcd, rno))
+    mk = market_head(odds)
+    skips = head_skips(p, mk, course_n(jcd, rno))
     msg_plan = plan_message(cands, p, force=race.get('force', False), skips=skips)
+    if LAST:   # 夜のレポートで「クロと市場の1着の見立て」を比べるため
+        LAST.update(p={w: round(v, 3) for w, v in p.items()}, mk={w: round(v, 3) for w, v in mk.items()},
+                    skip={w: str(v) for w, v in skips.items()})
     info = race_info(jcd, rno)
     try:
         view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt, jcd) if info else None
