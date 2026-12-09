@@ -4,8 +4,9 @@
 2. オッズの下がり幅：締切7分前（pre）・締切直前（last）に記録したオッズと、確定配当を比べる（的中した組で）
 結果は data/review/daily/<日付>.json に保存し、Discord に短くまとめて送る。これまでの累計も出す。
 
-  python -m boatdata.review            # 前日分
+  python -m boatdata.review            # 前日分（夜に送っていれば Discord へは送らず、公式データで記録だけ更新）
   python -m boatdata.review 20261209   # 日付指定
+  python -m boatdata.review tonight    # 当日の夜：買ったレースの結果ページから確定配当を取って送る
 """
 from __future__ import annotations
 
@@ -43,6 +44,33 @@ def results(d: str) -> dict:
     return out
 
 
+def results_web(d: str, keys) -> dict:
+    """買ったレースだけ公式の結果ページから確定配当を取る（1ページずつ間隔をあける）."""
+    import re
+    out = {}
+    for j, r in sorted(set(keys)):
+        try:
+            soup = live.get(f"{live.BASE}/raceresult?rno={r}&jcd={j:02d}&hd={d}")
+        except Exception as e:  # noqa: BLE001
+            print("result fetch failed", j, r, e); continue
+        o = {}
+        for tr in soup.select("tr"):
+            t = live._n(tr.get_text(" "))
+            m = re.match(r"(3連単|3連複)\s*(\d)\s*[-=]\s*(\d)\s*[-=]\s*(\d)\s*¥([\d,]+)", t)
+            if not m or m.group(1) in o:
+                continue
+            a = [m.group(2), m.group(3), m.group(4)]
+            pay = int(m.group(5).replace(",", "")) / 100
+            if m.group(1) == "3連単":
+                o["3連単"] = 1; o["t"] = "-".join(a); o["tp"] = pay
+            else:
+                o["3連複"] = 1; o["f"] = "=".join(sorted(a)); o["fp"] = pay
+        o.pop("3連単", None); o.pop("3連複", None)
+        if o:
+            out[(j, r)] = o
+    return out
+
+
 def score(plan: dict | None, res: dict | None) -> tuple[int, int]:
     """(購入額, 払戻額)."""
     if not plan or not res:
@@ -76,15 +104,20 @@ def drops(d: str, res: dict) -> list[dict]:
     return rows
 
 
-def run(d: str):
-    res = results(d)
-    if not res:
-        print("配当データがまだありません", d)
-        return
+def run(d: str, web: bool = False):
     logs = []
     for f in sorted(glob.glob(str(ROOT / "data" / "review" / "picks" / f"{d}_*.json"))):
         logs += json.loads(Path(f).read_text())
-    summ = {"date": d}
+    sent_tonight = (OUT / f"{d}.json").exists() and json.loads((OUT / f"{d}.json").read_text()).get("web")
+    if web:
+        keys = [(x["jcd"], x["rno"]) for x in logs if (x.get("cur") or x.get("rel"))]
+        res = results_web(d, keys)
+    else:
+        res = results(d)
+    if not res:
+        print("配当データがまだありません", d)
+        return
+    summ = {"date": d, "web": web}
     for rule in ("cur", "rel"):
         sp = bk = n = hit = 0
         races = []
@@ -98,7 +131,8 @@ def run(d: str):
     summ["drops"] = dr
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{d}.json").write_text(json.dumps(summ, ensure_ascii=False, indent=1))
-    send(message(d, summ))
+    if web or not sent_tonight:
+        send(message(d, summ))
 
 
 def message(d: str, s: dict) -> str:
@@ -107,6 +141,8 @@ def message(d: str, s: dict) -> str:
         x = s[rule]
         roi = f"{x['back'] / x['spent'] * 100:.0f}%" if x["spent"] else "-"
         L.append(f"・{name}：{x['races']}レース、的中{x['hit']}、回収率 **{roi}**（{x['spent']:,}円→{x['back']:,}円）")
+        if x.get("list"):
+            L += ["　" + y for y in x["list"]]
     # これまでの累計
     tot = {"cur": [0, 0, 0], "rel": [0, 0, 0]}
     alldr = []
@@ -134,5 +170,8 @@ def message(d: str, s: dict) -> str:
 
 
 if __name__ == "__main__":
-    day = sys.argv[1] if len(sys.argv) > 1 else (live.now() - timedelta(days=1)).strftime("%Y%m%d")
-    run(day)
+    if len(sys.argv) > 1 and sys.argv[1] == "tonight":
+        run(live.now().strftime("%Y%m%d"), web=True)
+    else:
+        day = sys.argv[1] if len(sys.argv) > 1 else (live.now() - timedelta(days=1)).strftime("%Y%m%d")
+        run(day)

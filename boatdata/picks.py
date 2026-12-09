@@ -16,6 +16,7 @@ data/picks/<YYYYMMDD>.json の各レースについて:
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 import sys
 import time
 from itertools import permutations
@@ -577,6 +578,27 @@ def loop(until_hhmm: str):
                 done.add(key)
         time.sleep(20)
     save_log(hd)
+    if until_hhmm >= "23:00":
+        tonight_review(hd, races)
+
+
+def tonight_review(hd: str, races: list):
+    """夜の回：最後のレースの確定を待って、その日の答え合わせを Discord へ."""
+    import subprocess
+    from . import review
+    last = max(races, key=lambda r: r["deadline"])["deadline"]
+    h, m = map(int, last.split(":"))
+    t = live.now().replace(hour=h, minute=m, second=0) + timedelta(minutes=20)
+    while live.now() < t:
+        time.sleep(60)
+    review.run(hd, web=True)
+    subprocess.run(["git", "add", "data/review"], cwd=ROOT)
+    subprocess.run(["git", "commit", "-qm", f"当日の答え合わせ {hd}"], cwd=ROOT)
+    for _ in range(3):
+        subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
+        if subprocess.run(["git", "push", "-q"], cwd=ROOT).returncode == 0:
+            return
+        time.sleep(5)
 
 
 if __name__ == "__main__":
