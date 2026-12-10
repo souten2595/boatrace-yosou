@@ -471,6 +471,7 @@ SHOW_LONGS = False           # 大穴の追加提案（2026-12-09 夜からい�
 RELAX_HIT_MIN = 0.15         # 正式な条件（2026-12-10 から、オーナー指定）：的中率15%以上
 RELAX_EV_MIN = 1.2           # 正式な条件：期待値（予想の確率×100円単位に丸めた配分×下落見込みのオッズ）1.2以上
 OFFICIAL_MAX_N = 10          # 正式な条件：10点まで
+OTHER_HEAD_EV_MIN = 1.5      # 本命以外の艇の1着だけを買うときの期待値の基準（2026-12-10 オーナー決定）
 WIDE_MAX_N = 20              # 高配当のときは広げてよい（2026-12-10 オーナー了承。期待値が上がるときだけ選ばれる）
 MKT_RATIO_MAX = 1.8          # クロの1着率が市場の見立ての1.8倍以上の艇は1着で買わない（2026-12-10 オーナー了承）
 MIN_COURSE_N = 20            # そのコースの出走がこれ未満の艇は1着で買わない（データ不足ルール、2026-12-10）
@@ -547,6 +548,7 @@ def plan_message(cands, p, force=False, skips=None, mk=None):
     # 正式な条件（2026-12-10 から、オーナー指定）：的中率15%以上・期待値1.2以上（100円単位に丸めた後）・10点まで。
     # 全体で当たりやすい順の組に加えて、艇ごとの1着の組も作る（1号艇以外の1着も候補に出すため）
     rel, tried = [], []
+    fav = max(p, key=p.get) if p else None
     for kind in KINDS:
         for head in (None, 1, 2, 3, 4, 5, 6):
             for th, mx in [(t, OFFICIAL_MAX_N) for t in (0.15, 0.20, 0.25, 0.30, 0.35, 0.40)] + \
@@ -555,7 +557,9 @@ def plan_message(cands, p, force=False, skips=None, mk=None):
                 if not x or x["hit"] < th * 0.95 or sum(_stakes(x["sel"])) > BUDGET:
                     continue
                 tried.append(x)
-                if x["hit"] >= RELAX_HIT_MIN and x["ev"] >= RELAX_EV_MIN:
+                # 見解の本命と違う艇の1着だけの組は、期待値の基準を上げる（2026-12-10 オーナー決定）
+                evmin = RELAX_EV_MIN if fav is None or fav in {int(c[1][0]) for c in x["sel"]} else OTHER_HEAD_EV_MIN
+                if x["hit"] >= RELAX_HIT_MIN and x["ev"] >= evmin:
                     rel.append(x)
     LAST.clear()
     LAST.update(cur=_rec(max(ok, key=lambda x: x["syn_d"] * x["hit"]) if ok else None),
