@@ -472,6 +472,7 @@ RELAX_HIT_MIN = 0.15         # 正式な条件（2026-12-10 から、オーナ�
 RELAX_EV_MIN = 1.2           # 正式な条件：期待値（予想の確率×100円単位に丸めた配分×下落見込みのオッズ）1.2以上
 OFFICIAL_MAX_N = 10          # 正式な条件：10点まで
 OTHER_HEAD_EV_MIN = 1.5      # 本命以外の艇の1着だけを買うときの期待値の基準（2026-12-10 オーナー決定）
+ORDERS = ("prob",)           # 買い目の足し方：prob＝当たりやすい順、ev＝1点ごとの期待値順
 WIDE_MAX_N = 20              # 高配当のときは広げてよい（2026-12-10 オーナー了承。期待値が上がるときだけ選ばれる）
 MKT_RATIO_MAX = 1.8          # クロの1着率が市場の見立ての1.8倍以上の艇は1着で買わない（2026-12-10 オーナー了承）
 MIN_COURSE_N = 20            # そのコースの出走がこれ未満の艇は1着で買わない（データ不足ルール、2026-12-10）
@@ -508,13 +509,16 @@ def course_n(jcd: int, rno: int) -> dict[int, float]:
     return {int(w): float(n) for w, n in zip(g["waku"], g["c_n"])}
 
 
-def plan(cands, kind, target=None, max_n=None, head=None):
+def plan(cands, kind, target=None, max_n=None, head=None, order="prob"):
     """当たりやすい順に買い目を足して、的中率 target に届く組を作る.
     head を指定すると、その艇の1着の組だけで作る（1号艇以外の1着も候補に出すため）."""
     target = target or HIT_TARGET
     max_n = max_n or MAX_TICKETS
-    pool = sorted([x for x in cands if x[0] == kind and (head is None or x[1][0] == str(head))],
-                  key=lambda x: -x[2])  # 当たりやすい順
+    pool = [x for x in cands if x[0] == kind and (head is None or x[1][0] == str(head))]
+    if order == "ev":   # 1点ごとの期待値が高い順（売れすぎの組を避ける。極端な大穴は P_MIN で除く）
+        pool = sorted([x for x in pool if x[2] >= P_MIN], key=lambda x: -x[4])
+    else:
+        pool = sorted(pool, key=lambda x: -x[2])  # 当たりやすい順
     sel, hit = [], 0.0
     for x in pool:
         if hit >= target or len(sel) >= max_n:
@@ -604,7 +608,8 @@ def plan_message(cands, p, force=False, skips=None, mk=None, tt=None, info=None,
         for head in (None, 1, 2, 3, 4, 5, 6):
             for th, mx in [(t, OFFICIAL_MAX_N) for t in (0.15, 0.20, 0.25, 0.30, 0.35, 0.40)] + \
                           [(t, WIDE_MAX_N) for t in (0.40, 0.45, 0.50, 0.60)]:
-                x = plan(cands, kind, th, max_n=mx, head=head)
+              for order in ORDERS:
+                x = plan(cands, kind, th, max_n=mx, head=head, order=order)
                 if not x or x["hit"] < th * 0.95 or sum(_stakes(x["sel"])) > BUDGET:
                     continue
                 tried.append(x)
