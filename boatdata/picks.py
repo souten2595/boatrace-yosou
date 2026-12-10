@@ -83,6 +83,8 @@ def tri_table(race: dict, p0: dict[int, float], p: dict[int, float]) -> dict[tup
     return {k: v / s for k, v in t.items()}
 
 
+LATE_ST = 0.22      # 遅れ癖：このST以上を「遅れ」と数える
+LATE_WARN = 0.25    # 遅れ癖の割合がこれ以上なら見解に書く（上位約3割。1号艇の1着率：遅れ癖約6%で66%、約35%で41%。tools/eval_late.py）
 CTX = {}   # 直前モデル（loop の最初に学習）: model, hc, rows
 
 
@@ -126,6 +128,13 @@ def _setup_direct(hd: str):
     nd, nb = nigashi.table(load("entries")[["date", "jcd", "rno", "toban", "course", "finish"]])
     rows = nigashi.add(rows, nd, nb, course_col="waku")
     rows["jcd"] = rows["jcd"].astype(int)
+    # 遅れ癖＝直近40走でSTが0.22以上だった割合（F除く、20走以上）。予想の数字には使わず、見解の1行だけ（2026-12-11 オーナー決定）
+    s = load("entries")[["date", "rno", "toban", "st", "st_flag"]].copy()
+    s = s[(pd.to_datetime(s["date"]) < pd.to_datetime(hd)) & (s["st"] > 0) & (s["st_flag"].astype(str) != "F")]
+    s = s.sort_values(["date", "rno"]).groupby("toban").tail(40)
+    lr = s.assign(late=(s["st"] >= LATE_ST).astype(float)).groupby("toban")["late"].agg(["mean", "size"])
+    lr = lr[lr["size"] >= 20]["mean"]
+    rows["late_rate"] = rows["toban"].astype(int).map(lr.set_axis(lr.index.astype(int)))
     CTX.update(model=m, hc=hc, rows=rows, loc=loc, base=base)
 
 
@@ -213,7 +222,7 @@ def race_info(jcd: int, rno: int) -> dict:
     for _, x in g.iterrows():
         out[int(x["waku"])] = {k: (None if x.get(k) is None or x.get(k) != x.get(k) else x.get(k)) for k in (
             "cls", "nat_win", "loc_win", "c_win", "c_top2", "c_st", "a_st", "motor_no", "motor_2r",
-            "m_res", "m_res30", "m_tres30", "m_res_rank", "toban", "nig", "s_avg", "s_n", "c_n")}
+            "m_res", "m_res30", "m_tres30", "m_res_rank", "toban", "nig", "s_avg", "s_n", "c_n", "late_rate")}
     return out
 
 
@@ -333,6 +342,11 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
             pass
     if ex.get(w) is not None and ex[w] < 0:
         risk.append(f"{n(w)}は展示でフライング。本番は慎重になってスタートが遅れるかも")
+    # 遅れ癖（2026-12-11 オーナー決定：予想の数字は変えず、見解に1行）
+    lw = a.get("late_rate")
+    if lw is not None and lw >= LATE_WARN:
+        tail = "。1コースで遅れると外の艇に攻められやすい" if course[w] == 1 else ""
+        risk.insert(0, f"{n(w)}は遅れ癖あり（直近40走でSTが.{int(LATE_ST*100)}以上が{lw*100:.0f}%）{tail}")
     if avg and avg >= 0.16:
         quick = [k for k in range(1, 7) if k != w and ((info.get(k) or {}).get("c_st") or 1) <= avg - 0.02]
         if quick:
@@ -356,6 +370,11 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
         risk.append("風が強く、ターンが流れてインが残しにくい")
     if risk:
         L.append("・⚠ 不安要素：" + "。".join(risk[:5]) + "。")
+    if course[w] != 1:   # 1コースの艇の遅れ癖は、狙いの艇には攻めるチャンス（2026-12-11 オーナー：尼崎8R）
+        k1 = next((k for k in range(1, 7) if course.get(k) == 1), None)
+        l1 = (info.get(k1) or {}).get("late_rate") if k1 else None
+        if l1 is not None and l1 >= LATE_WARN:
+            L.append(f"・スタート：1コースの{n(k1)}は遅れ癖あり（直近40走でSTが.{int(LATE_ST*100)}以上が{l1*100:.0f}%）。遅れれば{n(w)}が攻めるチャンス。")
 
     # 展開と結論（従来の文章を流用）
     base = make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st)
