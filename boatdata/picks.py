@@ -83,6 +83,7 @@ def tri_table(race: dict, p0: dict[int, float], p: dict[int, float]) -> dict[tup
     return {k: v / s for k, v in t.items()}
 
 
+TOP8_ONLY_BUY = True   # TOP8のレースも買いのときだけ通知（2026-12-11 うちはたさん決定）
 LATE_ST = 0.22      # 遅れ癖：このST以上を「遅れ」と数える
 LATE_WARN = 0.25    # 遅れ癖の割合がこれ以上なら見解に書く（上位約3割。1号艇の1着率：遅れ癖約6%で66%、約35%で41%。tools/eval_late.py）
 CTX = {}   # 直前モデル（loop の最初に学習）: model, hc, rows
@@ -801,7 +802,8 @@ def loop(until_hhmm: str):
         print("direct model ready", flush=True)
     except Exception as e:  # noqa: BLE001
         print("direct model setup failed, fallback to rules:", e, flush=True)
-    races = js["races"]
+    # TOP8の見送りも必ず送る仕組みはやめた（2026-12-11 うちはたさん決定）。全レースとも買いのときだけ送る
+    races = [dict(r, only_buy=True) for r in js["races"]] if TOP8_ONLY_BUY else js["races"]
     seen = {(r["jcd"], r["rno"]) for r in races}
     races += [dict(r, only_buy=True, target=None) for r in js.get("all", []) if (r["jcd"], r["rno"]) not in seen]
     end = live.now().replace(hour=int(until_hhmm[:2]), minute=int(until_hhmm[3:]), second=0)
