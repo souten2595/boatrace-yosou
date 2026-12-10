@@ -28,7 +28,7 @@ from .notify import send
 
 ROOT = Path(__file__).resolve().parent.parent
 DROP = 0.90        # 締切直前のオッズ下落の見込み（基準）
-DROP_EXP = 0.20    # クロの1点の期待値（確率×7分前オッズ）が高い組ほど下がりやすい：見込み＝DROP×期待値^-0.20（2026-12-10 オーナー決定、tools/sim_drop.py）
+DROP_EXP = 0.0     # 組ごとの下落見込み（案A：0.20）は2〜3週間分たまるまで止める（2026-12-10 オーナー決定）。0.0＝一律0.90
 
 
 def drop(pr, o):
