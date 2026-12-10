@@ -27,7 +27,13 @@ from .analyze import JCD
 from .notify import send
 
 ROOT = Path(__file__).resolve().parent.parent
-DROP = 0.90        # 締切直前のオッズ下落の見込み
+DROP = 0.90        # 締切直前のオッズ下落の見込み（基準）
+DROP_EXP = 0.20    # クロの1点の期待値（確率×7分前オッズ）が高い組ほど下がりやすい：見込み＝DROP×期待値^-0.20（2026-12-10 オーナー決定、tools/sim_drop.py）
+
+
+def drop(pr, o):
+    """組ごとの下落見込み（クロと市場の見立てが食い違う組ほど、締切までにオッズが下がる）."""
+    return DROP * max(pr * o, 0.3) ** -DROP_EXP
 P_MIN = 0.01       # 的中確率 1% 未満の大穴は買わない
 
 
@@ -159,7 +165,7 @@ def decide(race: dict, hd: str) -> str:
         if not o:
             continue
         pr = tt.get((a, b, c), 0.0)
-        cands.append(("3連単", f"{a}-{b}-{c}", pr, o, pr * o * DROP))
+        cands.append(("3連単", f"{a}-{b}-{c}", pr, o, pr * o * drop(pr, o)))
     trios = [] if "3連複" not in KINDS else ([tuple(sorted((tgt, b, c))) for i, b in enumerate([w for w in range(1, 7) if w != tgt])
               for c in [w for w in range(1, 7) if w != tgt][i + 1:]] if tgt else
              [(a, b, c) for a in range(1, 7) for b in range(a + 1, 7) for c in range(b + 1, 7)])
@@ -168,7 +174,7 @@ def decide(race: dict, hd: str) -> str:
         if not o:
             continue
         pr = sum(tt.get(k, 0.0) for k in permutations((a, b2, c2)))
-        cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
+        cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * drop(pr, o)))
 
     mk = market_head(odds)
     skips = head_skips(p, mk, course_n(jcd, rno))
@@ -529,7 +535,7 @@ def plan(cands, kind, target=None, max_n=None, head=None, order="prob"):
     syn = 1 / sum(1 / x[3] for x in sel)          # 今のオッズでの合成オッズ（100円単位に丸める前）
     syn_d = syn * DROP                              # 締切直前の下落を見込んだ合成オッズ
     st = _stakes(sel)                               # 100円単位に丸めた実際の配分での期待値
-    ev = sum(x[2] * s * x[3] for x, s in zip(sel, st)) * DROP / sum(st)
+    ev = sum(x[2] * s * x[3] * drop(x[2], x[3]) for x, s in zip(sel, st)) / sum(st)  # 組ごとの下落見込み
     return {"kind": kind, "sel": sel, "hit": hit, "syn": syn, "syn_d": syn_d, "ev": ev}
 
 
