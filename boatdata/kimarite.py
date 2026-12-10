@@ -318,3 +318,81 @@ def trifecta(x, pk, m2, m3, sc, tabs, chunk=1500, log=print):
         outs.append(o.rename(columns={"w1_waku": "a", "w2_waku": "b", "w3_waku": "c"}))
         log("chunk", i)
     return pd.concat(outs, ignore_index=True)
+
+
+# ---------------------------------------------------------------- 通知の見解（展開の説明）用
+# 2026-12-10 オーナー決定：決まり手型は予想・買い目には入れず、見解の展開の説明にだけ使う
+KNAME = {1: "逃げ", 2: "差し", 3: "まくり", 4: "まくり差し", 5: "抜き", 6: "恵まれ"}
+VIEW_M = 10        # 本人の勝ち方を場の傾向と混ぜるときの強さ（勝ち10回分）
+VIEW_MIN_WINS = 3  # 本人のそのコースでの勝ちがこれ未満ならデータ不足と書く
+
+
+def view_data(e: pd.DataFrame, r: pd.DataFrame, today: pd.DataFrame, n: int = N_RECENT) -> tuple[dict, dict]:
+    """朝の予想で使う：レースごと・艇ごとの決まり手の見立てと、決まり手ごとの2・3着の枠の割合.
+
+    today: 当日の番組表（jcd, rno, waku, toban）。返り値 ({(jcd, rno): {waku: {...}}}, {"a-k": {"b2": {...}, "c3": {...}}})
+    """
+    h = history(e, r)
+    last = h.groupby("toban").tail(n)
+    w = last[(last["finish"] == 1) & last["course"].between(1, 6) & last["kimarite"].notna()]
+    own = w.groupby(["toban", "course", "kimarite"]).size()
+    # 場×枠の決まり手の割合（全期間）
+    fin = h[h["finish"].between(1, 3)].pivot_table(index=RACE, columns="finish", values="waku", aggfunc="first").dropna()
+    fin.columns = ["a", "b", "c"]
+    fin = fin.reset_index().merge(r[RACE + ["kimarite"]], on=RACE).dropna(subset=["kimarite"])
+    fin[["a", "b", "c", "kimarite"]] = fin[["a", "b", "c", "kimarite"]].astype(int)
+    vk = fin.groupby(["jcd", "a", "kimarite"]).size()
+    nk = fin.groupby(["a", "kimarite"]).size()
+    tab = {}
+    for (a, k), g in fin.groupby(["a", "kimarite"]):
+        if len(g) < 100:
+            continue
+        tab[f"{a}-{k}"] = {"n": int(len(g)),
+                           "b2": {str(b): round(float(v), 3) for b, v in g["b"].value_counts(normalize=True).items()},
+                           "c3": {str(c): round(float(v), 3) for c, v in g["c"].value_counts(normalize=True).items()}}
+    out = {}
+    for (j, rn), g in today.groupby(["jcd", "rno"]):
+        d = {}
+        for _, x in g.iterrows():
+            a, tb = int(x["waku"]), int(x["toban"])
+            try:
+                v = vk.loc[(int(j), a)]
+            except KeyError:
+                v = pd.Series(dtype=float)
+            if v.sum() < 100:
+                v = nk.loc[a]
+            base = (v / v.sum()).to_dict()
+            try:
+                o = own.loc[(tb, a)].to_dict()
+            except KeyError:
+                o = {}
+            on = sum(o.values())
+            pk = {k: (o.get(k, 0) + base.get(k, 0) * VIEW_M) / (on + VIEW_M) for k in KIMS}
+            pk = {str(k): round(float(p), 3) for k, p in pk.items() if p >= 0.03}
+            d[str(a)] = {"pk": pk, "own": {str(int(k)): int(c) for k, c in o.items()}, "n": int(on)}
+        out[(int(j), int(rn))] = d
+    return out, tab
+
+
+def view_text(kim: dict, tab: dict, w: int, name: str) -> str:
+    """1艇分：「〇号艇〇〇が勝つなら まくり51%…（本人の4コースの勝ち5回：まくり3…）。まくりなら2着は…」."""
+    d = (kim or {}).get(str(w))
+    if not d:
+        return ""
+    pk = sorted(((int(k), v) for k, v in d["pk"].items()), key=lambda z: -z[1])
+    s = f"{w}号艇{name}が勝つなら" + "・".join(f"{KNAME[k]}{v*100:.0f}%" for k, v in pk[:3])
+    if d["n"] >= VIEW_MIN_WINS:
+        own = sorted(((int(k), c) for k, c in d["own"].items()), key=lambda z: -z[1])
+        s += f"（本人の{w}コースの勝ち{d['n']}回：" + "・".join(f"{KNAME[k]}{c}" for k, c in own) + "）"
+    else:
+        s += f"（本人の{w}コースの勝ちは{d['n']}回でデータ不足、場の傾向）"
+    parts = []
+    for k, v in pk[:2]:
+        t = tab.get(f"{w}-{k}")
+        if not t or v < 0.15:
+            continue
+        b2 = sorted(((int(b), x) for b, x in t["b2"].items()), key=lambda z: -z[1])[:2]
+        parts.append(f"{KNAME[k]}なら2着は" + "・".join(f"{b}号艇{x*100:.0f}%" for b, x in b2))
+    if parts:
+        s += "。" + "、".join(parts)
+    return s + "。"
