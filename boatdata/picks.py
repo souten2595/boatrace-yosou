@@ -27,7 +27,13 @@ from .analyze import JCD
 from .notify import send
 
 ROOT = Path(__file__).resolve().parent.parent
-DROP = 0.90        # 締切直前のオッズ下落の見込み
+DROP = 0.90        # 締切直前のオッズ下落の見込み（基準）
+DROP_EXP = 0.20    # クロの1点の期待値（確率×7分前オッズ）が高い組ほど下がりやすい：見込み＝DROP×期待値^-0.20（2026-12-10 オーナー決定、tools/sim_drop.py）
+
+
+def drop(pr, o):
+    """組ごとの下落見込み（クロと市場の見立てが食い違う組ほど、締切までにオッズが下がる）."""
+    return DROP * max(pr * o, 0.3) ** -DROP_EXP
 P_MIN = 0.01       # 的中確率 1% 未満の大穴は買わない
 
 
@@ -159,7 +165,7 @@ def decide(race: dict, hd: str) -> str:
         if not o:
             continue
         pr = tt.get((a, b, c), 0.0)
-        cands.append(("3連単", f"{a}-{b}-{c}", pr, o, pr * o * DROP))
+        cands.append(("3連単", f"{a}-{b}-{c}", pr, o, pr * o * drop(pr, o)))
     trios = [] if "3連複" not in KINDS else ([tuple(sorted((tgt, b, c))) for i, b in enumerate([w for w in range(1, 7) if w != tgt])
               for c in [w for w in range(1, 7) if w != tgt][i + 1:]] if tgt else
              [(a, b, c) for a in range(1, 7) for b in range(a + 1, 7) for c in range(b + 1, 7)])
@@ -168,13 +174,14 @@ def decide(race: dict, hd: str) -> str:
         if not o:
             continue
         pr = sum(tt.get(k, 0.0) for k in permutations((a, b2, c2)))
-        cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
+        cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * drop(pr, o)))
 
-    skips = head_skips(p, market_head(odds), course_n(jcd, rno))
-    msg_plan = plan_message(cands, p, force=race.get('force', False), skips=skips)
+    mk = market_head(odds)
+    skips = head_skips(p, mk, course_n(jcd, rno))
     info = race_info(jcd, rno)
+    msg_plan = plan_message(cands, p, force=race.get('force', False), skips=skips, mk=mk, tt=tt, info=info, nm=nm)
     try:
-        view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt, jcd) if info else None
+        view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt, jcd, race.get("kim")) if info else None
     except Exception as e:  # noqa: BLE001
         print("detail_view failed", e, flush=True)
         view = None
@@ -203,7 +210,7 @@ def race_info(jcd: int, rno: int) -> dict:
     for _, x in g.iterrows():
         out[int(x["waku"])] = {k: (None if x.get(k) is None or x.get(k) != x.get(k) else x.get(k)) for k in (
             "cls", "nat_win", "loc_win", "c_win", "c_top2", "c_st", "a_st", "motor_no", "motor_2r",
-            "m_res", "m_res30", "m_tres30", "m_res_rank", "toban", "nig")}
+            "m_res", "m_res30", "m_tres30", "m_res_rank", "toban", "nig", "s_avg", "s_n", "c_n")}
     return out
 
 
@@ -211,7 +218,10 @@ def _lv(v, good, bad):
     return "良い" if v is not None and v >= good else ("悪い" if v is not None and v <= bad else "平均的")
 
 
-def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None, jcd=None):
+KIM_TAB: dict = {}   # 決まり手ごとの2・3着の枠の割合（朝の picks の kim_tab）。loop で読み込む
+
+
+def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None, jcd=None, kim=None):
     """詳しい見解：本命／展示／地力／モーター／他の艇／水面／展開／結論（オーナー指定 2026-12-09）."""
     L = []
     ex = {w: before.get(f"ex_st{w}") for w in range(1, 7)}
@@ -360,6 +370,17 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
             if cand:
                 t += f"2・3着の候補は{'と'.join(n(k) for k in cand)}。"
         L.append("・" + t)
+    if kim and KIM_TAB:
+        try:
+            from .kimarite import view_text
+            rest = sorted((k for k in p if k != fav), key=p.get, reverse=True)
+            who = [fav] + ([tgt] if tgt and tgt != fav else rest[:1])
+            ks = [view_text(kim, KIM_TAB, k, nm.get(k, "")) for k in who]
+            ks = [k for k in ks if k]
+            if ks:
+                L.append("・決まり手の見立て：" + "".join(ks))
+        except Exception as e:  # noqa: BLE001
+            print("kimarite view failed", e, flush=True)
     L.append("・結論：" + ("オッズとの釣り合いも取れていて、買いの判断。" if "✅" in plan_text
                          else "人気が集まりすぎていて、買うと損になるので見送り。"))
     return "\n".join(L)
@@ -470,6 +491,8 @@ SHOW_LONGS = False           # 大穴の追加提案（2026-12-09 夜からい�
 RELAX_HIT_MIN = 0.15         # 正式な条件（2026-12-10 から、オーナー指定）：的中率15%以上
 RELAX_EV_MIN = 1.2           # 正式な条件：期待値（予想の確率×100円単位に丸めた配分×下落見込みのオッズ）1.2以上
 OFFICIAL_MAX_N = 10          # 正式な条件：10点まで
+OTHER_HEAD_EV_MIN = 1.5      # 本命以外の艇の1着だけを買うときの期待値の基準（2026-12-10 オーナー決定）
+ORDERS = ("prob",)           # 買い目の足し方：prob＝当たりやすい順、ev＝1点ごとの期待値順
 WIDE_MAX_N = 20              # 高配当のときは広げてよい（2026-12-10 オーナー了承。期待値が上がるときだけ選ばれる）
 MKT_RATIO_MAX = 1.8          # クロの1着率が市場の見立ての1.8倍以上の艇は1着で買わない（2026-12-10 オーナー了承）
 MIN_COURSE_N = 20            # そのコースの出走がこれ未満の艇は1着で買わない（データ不足ルール、2026-12-10）
@@ -506,13 +529,16 @@ def course_n(jcd: int, rno: int) -> dict[int, float]:
     return {int(w): float(n) for w, n in zip(g["waku"], g["c_n"])}
 
 
-def plan(cands, kind, target=None, max_n=None, head=None):
+def plan(cands, kind, target=None, max_n=None, head=None, order="prob"):
     """当たりやすい順に買い目を足して、的中率 target に届く組を作る.
     head を指定すると、その艇の1着の組だけで作る（1号艇以外の1着も候補に出すため）."""
     target = target or HIT_TARGET
     max_n = max_n or MAX_TICKETS
-    pool = sorted([x for x in cands if x[0] == kind and (head is None or x[1][0] == str(head))],
-                  key=lambda x: -x[2])  # 当たりやすい順
+    pool = [x for x in cands if x[0] == kind and (head is None or x[1][0] == str(head))]
+    if order == "ev":   # 1点ごとの期待値が高い順（売れすぎの組を避ける。極端な大穴は P_MIN で除く）
+        pool = sorted([x for x in pool if x[2] >= P_MIN], key=lambda x: -x[4])
+    else:
+        pool = sorted(pool, key=lambda x: -x[2])  # 当たりやすい順
     sel, hit = [], 0.0
     for x in pool:
         if hit >= target or len(sel) >= max_n:
@@ -523,7 +549,7 @@ def plan(cands, kind, target=None, max_n=None, head=None):
     syn = 1 / sum(1 / x[3] for x in sel)          # 今のオッズでの合成オッズ（100円単位に丸める前）
     syn_d = syn * DROP                              # 締切直前の下落を見込んだ合成オッズ
     st = _stakes(sel)                               # 100円単位に丸めた実際の配分での期待値
-    ev = sum(x[2] * s * x[3] for x, s in zip(sel, st)) * DROP / sum(st)
+    ev = sum(x[2] * s * x[3] * drop(x[2], x[3]) for x, s in zip(sel, st)) / sum(st)  # 組ごとの下落見込み
     return {"kind": kind, "sel": sel, "hit": hit, "syn": syn, "syn_d": syn_d, "ev": ev}
 
 
@@ -538,7 +564,58 @@ def _rec(x):
             "sel": [[c, round(o, 1), s] for (_, c, _, o, _), s in zip(x["sel"], st)]}
 
 
-def plan_message(cands, p, force=False, skips=None):
+def reason_lines(best, p, mk=None, tt=None, info=None, nm=None) -> list[str]:
+    """買い目の根拠（2026-12-10 オーナー指定）：1着の見立て／2・3着の理由／点数／期待値."""
+    mk, info, nm = mk or {}, info or {}, nm or {}
+    sel = best["sel"]
+    heads = sorted({int(x[1][0]) for x in sel})
+    fav = max(p, key=p.get) if p else None
+    who = lambda w: f"{w}号艇{(' ' + nm[w]) if nm.get(w) else ''}"  # noqa: E731
+    pc = lambda w: f"クロ{p.get(w, 0)*100:.0f}%" + (f"・市場{mk[w]*100:.0f}%" if mk.get(w) else "")  # noqa: E731
+    out = ["🎯 **買い目の根拠**"]
+    h1 = "・".join(f"{who(h)}（{pc(h)}）" for h in heads)
+    if fav in heads:
+        extra = ""
+        if mk.get(fav) and p[fav] > mk[fav] * 1.1:
+            extra = "。市場の見立てより高く、オッズに妙味があります"
+        out.append(f"・1着：{h1}{extra}")
+    else:
+        out.append(f"・1着：{h1}。本命は{who(fav)}（{pc(fav)}）ですが、人気しすぎでオッズが低いため、市場が軽く見ている艇を狙います")
+    if tt and len(heads) == 1:
+        h = heads[0]
+        ph = sum(v for k, v in tt.items() if k[0] == h) or 1
+        for pos, lab in ((1, "2着"), (2, "3着")):
+            cnt = {}
+            for x in sel:
+                w = int(x[1].split("-")[pos])
+                cnt[w] = cnt.get(w, 0) + 1
+            cands = sorted(cnt, key=lambda w: -sum(v for k, v in tt.items() if k[0] == h and k[pos] == w))[:3]
+            parts = []
+            for w in cands:
+                q = sum(v for k, v in tt.items() if k[0] == h and k[pos] == w) / ph
+                parts.append(f"{w}号艇（{q*100:.0f}%）")
+            line = f"・{lab}：" + "、".join(parts) + f"　※{h}号艇が勝ったときに{lab}になる確率"
+            w0 = cands[0] if cands else None
+            i = info.get(w0, {}) if w0 else {}
+            notes = []
+            if i.get("c_top2") is not None:
+                notes.append(f"{w0}号艇は{w0}コース2連対率{i['c_top2']*100:.0f}%")
+            if i.get("s_avg") is not None and (i.get("s_n") or 0) >= 2:
+                notes.append(f"節間平均{i['s_avg']:.1f}着")
+            if notes and pos == 1:
+                line += "。" + "・".join(notes)
+            out.append(line)
+    n = len(sel)
+    if n > OFFICIAL_MAX_N:
+        out.append(f"・点数：高配当が見込めるため{n}点まで広げ、的中率{best['hit']*100:.0f}%にしました")
+    else:
+        out.append(f"・点数：{n}点で的中率{best['hit']*100:.0f}%。これ以上足すと当たる確率に比べてオッズが低く、期待値が下がるので絞りました")
+    base = RELAX_EV_MIN if fav in heads else OTHER_HEAD_EV_MIN
+    out.append(f"・期待値：{best['ev']:.2f}（基準{base}）")
+    return out
+
+
+def plan_message(cands, p, force=False, skips=None, mk=None, tt=None, info=None, nm=None):
     skips = skips or {}
     cands = [x for x in cands if int(x[1][0]) not in skips]
     plans = [x for x in (plan(cands, k) for k in KINDS) if x]
@@ -546,15 +623,19 @@ def plan_message(cands, p, force=False, skips=None):
     # 正式な条件（2026-12-10 から、オーナー指定）：的中率15%以上・期待値1.2以上（100円単位に丸めた後）・10点まで。
     # 全体で当たりやすい順の組に加えて、艇ごとの1着の組も作る（1号艇以外の1着も候補に出すため）
     rel, tried = [], []
+    fav = max(p, key=p.get) if p else None
     for kind in KINDS:
         for head in (None, 1, 2, 3, 4, 5, 6):
             for th, mx in [(t, OFFICIAL_MAX_N) for t in (0.15, 0.20, 0.25, 0.30, 0.35, 0.40)] + \
                           [(t, WIDE_MAX_N) for t in (0.40, 0.45, 0.50, 0.60)]:
-                x = plan(cands, kind, th, max_n=mx, head=head)
+              for order in ORDERS:
+                x = plan(cands, kind, th, max_n=mx, head=head, order=order)
                 if not x or x["hit"] < th * 0.95 or sum(_stakes(x["sel"])) > BUDGET:
                     continue
                 tried.append(x)
-                if x["hit"] >= RELAX_HIT_MIN and x["ev"] >= RELAX_EV_MIN:
+                # 見解の本命と違う艇の1着だけの組は、期待値の基準を上げる（2026-12-10 オーナー決定）
+                evmin = RELAX_EV_MIN if fav is None or fav in {int(c[1][0]) for c in x["sel"]} else OTHER_HEAD_EV_MIN
+                if x["hit"] >= RELAX_HIT_MIN and x["ev"] >= evmin:
                     rel.append(x)
     LAST.clear()
     LAST.update(cur=_rec(max(ok, key=lambda x: x["syn_d"] * x["hit"]) if ok else None),
@@ -571,15 +652,23 @@ def plan_message(cands, p, force=False, skips=None):
         lines.append(f"✅ **買い**：{best['kind']} {len(best['sel'])}点・計{sum(st):,}円")
         lines.append(f"的中率 約{best['hit']*100:.0f}%／合成オッズ {best['syn']:.1f}倍")
         lines.append(f"当たったときの払戻：約{min(pays):,}円〜{max(pays):,}円")
+        try:
+            reasons = reason_lines(best, p, mk, tt, info, nm)
+        except Exception as e:  # noqa: BLE001
+            print("reason_lines failed", e, flush=True)
+            reasons = []
         for (k, c, pr, o, ev), s in sorted(zip(best["sel"], st), key=lambda z: [int(x) for x in z[0][1].replace("=", "-").split("-")]):
             lines.append(f"・{c}　{o:.1f}倍　{s:,}円")
+        if reasons:
+            lines.append("")
+            lines.extend(reasons)
     else:
         lines.append("🙅 **見送り**：オッズが低すぎて、買うと損になる判断です")
         for v in skips.values():
             lines.append(f"⚠ {v}")
         for x in plans:
             lines.append(f"（{x['kind']}：いちばん良い組でも的中率{x['hit']*100:.0f}%・期待値{x.get('ev', x['hit'] * x['syn_d']):.2f}で、"
-                         f"基準（的中率{RELAX_HIT_MIN*100:.0f}%以上・期待値{RELAX_EV_MIN}以上）に届かず）")
+                         f"基準（的中率{RELAX_HIT_MIN*100:.0f}%以上・期待値{RELAX_EV_MIN}以上、本命以外の1着は{OTHER_HEAD_EV_MIN}以上）に届かず）")
     if not SHOW_LONGS:      # 大穴の追加提案は 2026-12-09 夜からいったん止めている（オーナー指定）
         return "\n".join(lines)
     chosen = {c for x in ok for _, c, _, _, _ in x["sel"]} if ok else set()
@@ -633,6 +722,7 @@ def loop(until_hhmm: str):
     if not f.exists():
         print("no picks today"); return
     js = json.loads(f.read_text())
+    KIM_TAB.update(js.get("kim_tab") or {})
     try:
         setup_direct(hd)
         print("direct model ready", flush=True)
