@@ -181,7 +181,7 @@ def decide(race: dict, hd: str) -> str:
     info = race_info(jcd, rno)
     msg_plan = plan_message(cands, p, force=race.get('force', False), skips=skips, mk=mk, tt=tt, info=info, nm=nm)
     try:
-        view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt, jcd) if info else None
+        view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt, jcd, race.get("kim")) if info else None
     except Exception as e:  # noqa: BLE001
         print("detail_view failed", e, flush=True)
         view = None
@@ -218,7 +218,10 @@ def _lv(v, good, bad):
     return "良い" if v is not None and v >= good else ("悪い" if v is not None and v <= bad else "平均的")
 
 
-def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None, jcd=None):
+KIM_TAB: dict = {}   # 決まり手ごとの2・3着の枠の割合（朝の picks の kim_tab）。loop で読み込む
+
+
+def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None, jcd=None, kim=None):
     """詳しい見解：本命／展示／地力／モーター／他の艇／水面／展開／結論（オーナー指定 2026-12-09）."""
     L = []
     ex = {w: before.get(f"ex_st{w}") for w in range(1, 7)}
@@ -367,6 +370,17 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
             if cand:
                 t += f"2・3着の候補は{'と'.join(n(k) for k in cand)}。"
         L.append("・" + t)
+    if kim and KIM_TAB:
+        try:
+            from .kimarite import view_text
+            rest = sorted((k for k in p if k != fav), key=p.get, reverse=True)
+            who = [fav] + ([tgt] if tgt and tgt != fav else rest[:1])
+            ks = [view_text(kim, KIM_TAB, k, nm.get(k, "")) for k in who]
+            ks = [k for k in ks if k]
+            if ks:
+                L.append("・決まり手の見立て：" + "".join(ks))
+        except Exception as e:  # noqa: BLE001
+            print("kimarite view failed", e, flush=True)
     L.append("・結論：" + ("オッズとの釣り合いも取れていて、買いの判断。" if "✅" in plan_text
                          else "人気が集まりすぎていて、買うと損になるので見送り。"))
     return "\n".join(L)
@@ -708,6 +722,7 @@ def loop(until_hhmm: str):
     if not f.exists():
         print("no picks today"); return
     js = json.loads(f.read_text())
+    KIM_TAB.update(js.get("kim_tab") or {})
     try:
         setup_direct(hd)
         print("direct model ready", flush=True)
