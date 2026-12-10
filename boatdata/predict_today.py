@@ -99,6 +99,10 @@ def main(hd: str):
     return msg
 
 
+SEND_TOP8 = False   # 朝のTOP8のDiscord通知（2026-12-11 うちはたさん「試しだったので今日から無し」。予想ファイルは今までどおり作る）
+
 if __name__ == "__main__":
-    from .notify import send
-    send(main(sys.argv[1]))
+    msg = main(sys.argv[1])
+    if SEND_TOP8:
+        from .notify import send
+        send(msg)
