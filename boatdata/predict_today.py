@@ -11,7 +11,8 @@ import lightgbm as lgb
 import pandas as pd
 
 from .analyze import JCD
-from . import place
+from . import kimarite, place
+from .analyze import load
 from .features import FEATS, build, training_frame
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +57,20 @@ def main(hd: str):
     tri = place.trifecta(t, m2, m3)
     tri_by = {(int(j), int(r)): place.to_list(g) for (_, j, r), g in tri.groupby(place.RACE)}
     names = pd.read_parquet(ROOT / "data" / "racers" / "0.parquet").set_index("toban")["name"]
+    # 決まり手の見立て（見解の展開の説明にだけ使う。予想・買い目には使わない。2026-12-10 オーナー決定）
+    try:
+        er, rr = load("entries"), load("races")
+        rr = rr[rr["weather"].notna()].copy()
+        for d in (er, rr):
+            d["date"] = pd.to_datetime(d["date"]).astype("datetime64[s]")
+            d[["jcd", "rno"]] = d[["jcd", "rno"]].astype(int)
+        er["toban"] = er["toban"].astype(int)
+        tdy = today[["jcd", "rno", "waku", "toban"]].astype(int)
+        kim_by, kim_tab = kimarite.view_data(er, rr, tdy)
+        del er, rr
+    except Exception as e:  # noqa: BLE001
+        print("kimarite view failed", e, flush=True)
+        kim_by, kim_tab = {}, {}
 
     def rec(g, target=None):
         return {"jcd": int(g.jcd.iloc[0]), "rno": int(g.rno.iloc[0]), "deadline": str(g.deadline.iloc[0]),
@@ -63,7 +78,8 @@ def main(hd: str):
                 "p": {str(int(w)): round(float(p), 4) for w, p in zip(g.waku, g.p)},
                 "names": {str(int(w)): str(names.get(int(tb), "")) for w, tb in zip(g.waku, g.toban)},
                 "st": {str(int(w)): (round(float(v), 3) if pd.notna(v) else None) for w, v in zip(g.waku, g.c_st)},
-                "tri": tri_by.get((int(g.jcd.iloc[0]), int(g.rno.iloc[0])))}
+                "tri": tri_by.get((int(g.jcd.iloc[0]), int(g.rno.iloc[0]))),
+                "kim": kim_by.get((int(g.jcd.iloc[0]), int(g.rno.iloc[0])))}
 
     allr, outer = [], []
     for _, g in t.sort_values("waku").groupby(["jcd", "rno"]):
@@ -74,7 +90,7 @@ def main(hd: str):
     out = ROOT / "data" / "picks" / f"{hd}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"date": hd, "note": "展示なしモデルv0＋2・3着モデル。races=外枠TOP8、all=全レース。tri=3連単120通りの確率×10万（place.ORDER順）",
-                               "races": top, "all": allr}, ensure_ascii=False, separators=(",", ":")))
+                               "races": top, "all": allr, "kim_tab": kim_tab}, ensure_ascii=False, separators=(",", ":")))
     msg = "🌅 今日の外枠（4〜6号艇）狙い TOP8\n" + "\n".join(
         f"・{JCD[r['jcd']]}{r['rno']}R {r['deadline']}　{r['target']}号艇 {r['names'][str(r['target'])]}"
         f"（1着率{r['p'][str(r['target'])]*100:.0f}%）" for r in top) + \
