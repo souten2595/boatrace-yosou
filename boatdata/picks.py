@@ -479,12 +479,21 @@ LONG_ODDS = 100      # 大穴の目安
 LONG_EV = 2.0        # 大穴として追加をすすめる期待値
 
 
+WIDE_BUDGET = 3000   # 11点以上に広げるときだけの予算（2026-12-10 夜 オーナー決定「広げる時だけ3,000円まで」）
+
+
+def _budget(n: int) -> int:
+    return WIDE_BUDGET if n > OFFICIAL_MAX_N else BUDGET
+
+
 def _stakes(sel):
-    """合成オッズの考え方：どれが当たっても払戻がほぼ同じになるよう、オッズに反比例で配分（100円単位）."""
+    """合成オッズの考え方：どれが当たっても払戻がほぼ同じになるよう、オッズに反比例で配分（100円単位）.
+    予算は10点までは BUDGET、11点以上は WIDE_BUDGET."""
+    b = _budget(len(sel))
     inv = [1 / o for _, _, _, o, _ in sel]
     tot = sum(inv)
-    st = [max(100, int(round(BUDGET * x / tot / 100)) * 100) for x in inv]
-    while sum(st) > BUDGET and max(st) > 100:
+    st = [max(100, int(round(b * x / tot / 100)) * 100) for x in inv]
+    while sum(st) > b and max(st) > 100:
         i = st.index(max(st)); st[i] -= 100
     return st
 
@@ -633,7 +642,7 @@ def plan_message(cands, p, force=False, skips=None, mk=None, tt=None, info=None,
                           [(t, WIDE_MAX_N) for t in (0.40, 0.45, 0.50, 0.60)]:
               for order in ORDERS:
                 x = plan(cands, kind, th, max_n=mx, head=head, order=order)
-                if not x or x["hit"] < th * 0.95 or sum(_stakes(x["sel"])) > BUDGET:
+                if not x or x["hit"] < th * 0.95 or sum(_stakes(x["sel"])) > _budget(len(x["sel"])):
                     continue
                 tried.append(x)
                 # 見解の本命と違う艇の1着だけの組は、期待値の基準を上げる（2026-12-10 オーナー決定）

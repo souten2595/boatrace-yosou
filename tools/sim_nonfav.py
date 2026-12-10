@@ -68,7 +68,7 @@ def evaluate(races, res, hit_t, ev_min, max_n, ratio_max, pmin, one_head):
             if not sel or hit < hit_t * 0.95:
                 continue
             st = picks._stakes([("3連単", c, pr, o, e) for c, pr, o, e in sel])
-            if sum(st) > picks.BUDGET:
+            if sum(st) > picks._budget(len(st)):
                 continue
             ev = sum(x[1] * s * x[2] for x, s in zip(sel, st)) * picks.DROP / sum(st)
             if ev >= ev_min and (best is None or ev > best[0]):

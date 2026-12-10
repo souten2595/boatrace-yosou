@@ -52,7 +52,7 @@ def simple(mo, tg, evmin, mx, dropfn, heads=None):
             if not sel or hit < tg * 0.95:
                 continue
             st = picks._stakes([("3連単", c, pr, o, 0) for c, pr, o, _ in sel])
-            if sum(st) > picks.BUDGET:
+            if sum(st) > picks._budget(len(st)):
                 continue
             ev = sum(x[1] * s * x[2] * dropfn(x[1], x[2]) for x, s in zip(sel, st)) / sum(st)
             if ev >= evmin and (best is None or ev > best[0]):
