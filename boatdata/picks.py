@@ -170,8 +170,9 @@ def decide(race: dict, hd: str) -> str:
         pr = sum(tt.get(k, 0.0) for k in permutations((a, b2, c2)))
         cands.append(("3連複", f"{a}={b2}={c2}", pr, o, pr * o * DROP))
 
-    skips = head_skips(p, market_head(odds), course_n(jcd, rno))
-    msg_plan = plan_message(cands, p, force=race.get('force', False), skips=skips)
+    mk = market_head(odds)
+    skips = head_skips(p, mk, course_n(jcd, rno))
+    msg_plan = plan_message(cands, p, force=race.get('force', False), skips=skips, mk=mk)
     info = race_info(jcd, rno)
     try:
         view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt, jcd) if info else None
@@ -538,7 +539,7 @@ def _rec(x):
             "sel": [[c, round(o, 1), s] for (_, c, _, o, _), s in zip(x["sel"], st)]}
 
 
-def plan_message(cands, p, force=False, skips=None):
+def plan_message(cands, p, force=False, skips=None, mk=None):
     skips = skips or {}
     cands = [x for x in cands if int(x[1][0]) not in skips]
     plans = [x for x in (plan(cands, k) for k in KINDS) if x]
@@ -570,6 +571,15 @@ def plan_message(cands, p, force=False, skips=None):
         pays = [int(s * o) for (_, _, _, o, _), s in zip(best["sel"], st)]
         lines.append(f"✅ **買い**：{best['kind']} {len(best['sel'])}点・計{sum(st):,}円")
         lines.append(f"的中率 約{best['hit']*100:.0f}%／合成オッズ {best['syn']:.1f}倍")
+        heads = sorted({int(x[1][0]) for x in best["sel"]})
+        fav = max(p, key=p.get) if p else None
+        if fav and fav not in heads:   # 見解の本命と違う艇の1着を買うときは理由を書く（2026-12-10 オーナー指定）
+            mk = mk or {}
+            fm = f"・市場{mk[fav]*100:.0f}%" if mk.get(fav) else ""
+            hs = "・".join(f"{h}号艇（クロ{p.get(h, 0)*100:.0f}%" + (f"・市場{mk[h]*100:.0f}%" if mk.get(h) else "") + "）"
+                          for h in heads)
+            lines.append(f"📌 本命は{fav}号艇（クロ{p[fav]*100:.0f}%{fm}）ですが、人気でオッズが低く期待値が届きません。"
+                         f"オッズに妙味のある{hs}の1着から買います")
         lines.append(f"当たったときの払戻：約{min(pays):,}円〜{max(pays):,}円")
         for (k, c, pr, o, ev), s in sorted(zip(best["sel"], st), key=lambda z: [int(x) for x in z[0][1].replace("=", "-").split("-")]):
             lines.append(f"・{c}　{o:.1f}倍　{s:,}円")
