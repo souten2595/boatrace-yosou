@@ -456,7 +456,16 @@ def make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st):
 
     # 予想されるレース展開
     valid = {k: v for k, v in rst.items() if v is not None}
-    if 1 in valid and len(valid) >= 4:
+    k1 = next((k for k in range(1, 7) if course[k] == 1), 1)
+    fc = course.get(fav, fav)
+    if fc != 1 and fav in valid and k1 in valid:
+        # 本命が1コース以外のときは、本命の勝ち方を本線にする（2026-12-11 オーナー指摘：尼崎8Rで本命2号艇なのに「1号艇の逃げが本線」と出た）
+        d = round(valid[fav] - valid[k1], 2)
+        lead = (f"スタートで{k1}号艇より先に出て" if d <= -0.03 else
+                f"スタートでは{k1}号艇が先手だが" if d >= 0.03 else "スタートはほぼ横一線で")
+        how = ("まくり・差し" if d <= -0.03 else "差し") if fc == 2 else "まくり・まくり差し"
+        out.append(f"展開は、{lead}、{fc}コースの{fav}号艇{nm.get(fav, '')}の{how}が本線。{k1}号艇の逃げが対抗。")
+    elif 1 in valid and len(valid) >= 4:
         inner = [k for k in valid if course[k] in (2, 3, 4)]
         fastest = min(inner, key=valid.get) if inner else None
         gap = round(valid[1] - valid[fastest], 2) if fastest else 0
