@@ -3,7 +3,7 @@ import sys; sys.path.insert(0,"tools"); sys.path.insert(0,".")
 import sim_nonfav
 from boatdata import picks, review
 from boatdata.picks import JCD
-for hd in ["20261209","20261210"]:
+for hd in [sys.argv[1],"20261210"]:
     races=sim_nonfav.load(hd)
     try: res=review.results(hd)
     except Exception: res={}
