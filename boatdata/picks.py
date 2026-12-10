@@ -180,6 +180,9 @@ def decide(race: dict, hd: str) -> str:
     skips = head_skips(p, mk, course_n(jcd, rno))
     info = race_info(jcd, rno)
     msg_plan = plan_message(cands, p, force=race.get('force', False), skips=skips, mk=mk, tt=tt, info=info, nm=nm)
+    if LAST:   # 夜のレポートで「クロと市場の1着の見立て」を比べるため
+        LAST.update(p={w: round(v, 3) for w, v in p.items()}, mk={w: round(v, 3) for w, v in mk.items()},
+                    skip={w: str(v) for w, v in skips.items()})
     try:
         view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt, jcd, race.get("kim")) if info else None
     except Exception as e:  # noqa: BLE001
@@ -682,6 +685,38 @@ def plan_message(cands, p, force=False, skips=None, mk=None, tt=None, info=None,
 
 
 LOG, SAVED = [], [time.time()]
+PENDING = []          # [作る時刻, 判断の記録]：買ったレースの振り返り待ち
+REVIEW_AFTER = 30     # 締切から何分後に振り返りを作るか（2026-12-10 オーナー指定「30分後とか」）
+REVIEW_GIVEUP = 90    # 結果が出ないまま締切からこの分数を過ぎたらあきらめる
+
+
+def flush_reviews(hd: str, wait: bool = False):
+    """時刻を過ぎた振り返りを、結果ページから着順・配当を取って data/review/races/ に保存（wait=True なら残りを待って全部）."""
+    from . import review
+    while PENDING:
+        for item in list(PENDING):
+            due, x = item
+            if live.now() < due:
+                continue
+            try:
+                r = review.parse_result(live.get(f"{live.BASE}/raceresult?rno={x['rno']}&jcd={x['jcd']:02d}&hd={hd}"))
+            except Exception as e:  # noqa: BLE001
+                print("race review fetch failed", x["jcd"], x["rno"], e, flush=True)
+                r = {}
+            late = live.now() > due + timedelta(minutes=REVIEW_GIVEUP - REVIEW_AFTER)
+            if r.get("t") or late:
+                try:   # Discord には送らない（2026-12-10 オーナー指定「振り返りはクロの中だけ、Discord は予想だけ」）
+                    f = ROOT / "data" / "review" / "races" / f"{hd[:4]}-{hd[4:6]}" / f"{hd}_{x['jcd']:02d}_{x['rno']:02d}.md"
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    f.write_text(review.race_review(x, r) + "\n")
+                except Exception as e:  # noqa: BLE001
+                    print("race review failed", e, flush=True)
+                PENDING.remove(item)
+            else:
+                item[0] = live.now() + timedelta(minutes=5)   # 結果がまだなら5分後にもう一度
+        if not wait or not PENDING:
+            return
+        time.sleep(60)
 
 
 def save_log(hd: str):
@@ -696,6 +731,7 @@ def save_log(hd: str):
     p.write_text(json.dumps(LOG, ensure_ascii=False, separators=(",", ":")))
     LOG.clear()
     subprocess.run(["git", "add", str(p)], cwd=ROOT)
+    subprocess.run(["git", "add", str(ROOT / "data" / "review" / "races")], cwd=ROOT)
     subprocess.run(["git", "commit", "-qm", f"判断の記録 {p.name}"], cwd=ROOT)
     for _ in range(3):
         subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
@@ -766,11 +802,15 @@ def loop(until_hhmm: str):
                 if LAST:
                     LOG.append({"date": hd, "jcd": r["jcd"], "rno": r["rno"], "target": r.get("target"),
                                 "at": live.now().strftime("%H:%M:%S"), "notified": bool(msg), **LAST})
+                    if LOG[-1].get("rel") and bool(msg):   # 買ったレースはレース後に振り返りを送る
+                        PENDING.append([t + timedelta(minutes=REVIEW_AFTER), dict(LOG[-1])])
                     LAST.clear()
                 if (time.time() - SAVED[0]) > 3600:
                     save_log(hd)
                 done.add(key)
+        flush_reviews(hd)
         time.sleep(20)
+    flush_reviews(hd, wait=True)
     save_log(hd)
     if len(done) >= len(races):
         tonight_review(hd, races)          # その日の全レースを済ませた回が答え合わせを送る

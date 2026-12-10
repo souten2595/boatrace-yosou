@@ -8,6 +8,7 @@
   python -m boatdata.review 20261209   # 日付指定
   python -m boatdata.review tonight    # 当日の夜：買ったレースの結果ページから確定配当を取って送る
   python -m boatdata.review results 20261209   # その日の全レースの結果を data/results/ に保存（当夜の振り返り用）
+  python -m boatdata.review nightly 20261209   # 夜のレポート用の要点（チャットに貼る短い文。送らない）
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ from .notify import send
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "review" / "daily"
+SEND = False   # 答え合わせを Discord に送るか
 SINCE = "20261210"   # 累計はこの日から（12/9 以前は予想ファクター整理前、2026-12-10 オーナー指定）
 BUCKETS = [(0, 10, "〜10倍"), (10, 30, "10〜30倍"), (30, 100, "30〜100倍"), (100, 1e9, "100倍〜")]
 
@@ -208,7 +210,7 @@ def run(d: str, web: bool = False):
     summ["drops"] = dr
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{d}.json").write_text(json.dumps(summ, ensure_ascii=False, indent=1))
-    if web or not sent_tonight:
+    if SEND and (web or not sent_tonight):   # 答え合わせは Discord に送らない（2026-12-10 オーナー指定「Discord は予想だけ」）
         send(message(d, summ))
 
 
@@ -248,9 +250,99 @@ def message(d: str, s: dict) -> str:
     return "\n".join(L)
 
 
+def race_review(x: dict, r: dict) -> str:
+    """買ったレース1つの短い振り返り（レース後すぐ Discord へ。x＝判断の記録、r＝parse_result の結果）."""
+    pl = x["rel"]
+    name = f"{JCD[x['jcd']]}{x['rno']}R"
+    t = r.get("t")
+    if not t:
+        return f"🔁 {name} の振り返り：結果がまだ出ていません（不成立・返還の可能性）"
+    sp, bk = score(pl, r)
+    sel = [c for c, _, _ in pl["sel"]]
+    heads = sorted({int(c[0]) for c in sel})
+    win = int(t[0])
+    if bk:
+        verdict = f"◎ 的中 {bk:,}円（{sp:,}円→回収率 {bk / sp * 100:.0f}%）"
+    elif win not in heads:
+        verdict = "× 1着で外れ"
+    elif not any(c[:3] == t[:3] for c in sel):
+        verdict = "× 2着で外れ"
+    else:
+        verdict = "× 3着で外れ"
+    L = [f"🔁 **{name} の振り返り**：{verdict}",
+         f"結果 {t}（{r.get('tp', 0) * 100:,.0f}円）" + (f"・{r['kimarite']}" if r.get("kimarite") else "")]
+    L.append(f"買い：{'・'.join(map(str, heads))}号艇1着 {len(sel)}点（的中率{pl['hit'] * 100:.0f}%・合成{pl['syn']:.1f}倍）")
+    p, mk = x.get("p") or {}, x.get("mk") or {}
+    g = lambda d, w: d.get(w, d.get(str(w)))  # noqa: E731
+    pc = lambda v: "-" if v is None else f"{v * 100:.0f}%"  # noqa: E731
+    if p:
+        h = heads[0]
+        ln = f"1着の見立て：{h}号艇 クロ{pc(g(p, h))}・市場{pc(g(mk, h))}"
+        if win != h:
+            ln += f"／勝った{win}号艇 クロ{pc(g(p, win))}・市場{pc(g(mk, win))}"
+        L.append(ln)
+    sts = {w: r.get(f"st{w}") for w in range(1, 7) if r.get(f"st{w}") is not None}
+    if sts:
+        top = min(sts, key=lambda w: sts[w])
+        cs = "".join(str(w) for w in sorted(range(1, 7), key=lambda w: r.get(f"course{w}") or 9))
+        L.append(f"スタート：最速 {top}号艇 {sts[top]:.2f}".replace("0.", ".") + (f"／進入 {cs}" if cs != "123456" else ""))
+    return "\n".join(L)
+
+
+def nightly(d: str) -> str:
+    """夜のレポート用の要点（買ったレースごとの結果と、1着のクロ／市場の見立て）。Discord には送らない."""
+    f = OUT / f"{d}.json"
+    if not f.exists():
+        return f"{d}：答え合わせの記録がまだありません（夜の回が終わっていない可能性）"
+    s = json.loads(f.read_text())
+    logs = []
+    for g in sorted(glob.glob(str(ROOT / "data" / "review" / "picks" / f"{d}_*.json"))):
+        logs += json.loads(Path(g).read_text())
+    res = load_results(d)
+    if not res:
+        try:
+            res = results(d)       # 当夜の結果が無い日は公式データ（翌朝に入る）で
+        except Exception:  # noqa: BLE001
+            res = {}
+    x = s["rel"]
+    roi = f"{x['back'] / x['spent'] * 100:.0f}%" if x["spent"] else "-"
+    L = [f"## {d[4:6]}/{d[6:]} 今の条件：{x['races']}レース・的中{x['hit']}・回収率 {roi}（{x['spent']:,}円→{x['back']:,}円）"]
+    pc = lambda v: "-" if v is None else f"{v * 100:.0f}%"  # noqa: E731
+    for y in logs:
+        pl = y.get("rel")
+        if not pl:
+            continue
+        r = res.get((y["jcd"], y["rno"]), {})
+        sp, bk = score(pl, {"t": r.get("t"), "tp": r.get("tp")} if r.get("t") else None)
+        heads = sorted({int(c[0]) for c, _, _ in pl["sel"]})
+        p, mk = y.get("p") or {}, y.get("mk") or {}
+        win = int(r["t"][0]) if r.get("t") else None
+        ln = (f"- {JCD[y['jcd']]}{y['rno']}R {'◎' if bk else '×'} 買い {'・'.join(map(str, heads))}号艇1着"
+              f" {len(pl['sel'])}点（的中率{pl['hit'] * 100:.0f}%・合成{pl['syn']:.1f}倍）"
+              f"／結果 {r.get('t', '?')}" + (f" {r['tp'] * 100:,.0f}円" if r.get("tp") else "")
+              + (f" {r['kimarite']}" if r.get("kimarite") else ""))
+        if p:
+            h = heads[0]
+            ln += f"／1着の見立て {h}号艇 クロ{pc(p.get(str(h)))}・市場{pc(mk.get(str(h)))}"
+            if win and win != h:
+                ln += f"、勝った{win}号艇 クロ{pc(p.get(str(win)))}・市場{pc(mk.get(str(win)))}"
+        L.append(ln)
+    tot = [0, 0, 0]
+    for g in sorted(OUT.glob("*.json")):
+        if g.stem < SINCE:
+            continue
+        z = json.loads(g.read_text())["rel"]
+        tot[0] += z["races"]; tot[1] += z["spent"]; tot[2] += z["back"]
+    if tot[1]:
+        L.append(f"累計（今の条件・{SINCE[4:6]}/{SINCE[6:]}から）：{tot[0]}レース・回収率 {tot[2] / tot[1] * 100:.0f}%")
+    return "\n".join(L)
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "tonight":
         run(live.now().strftime("%Y%m%d"), web=True)
+    elif len(sys.argv) > 1 and sys.argv[1] == "nightly":
+        print(nightly(sys.argv[2] if len(sys.argv) > 2 else live.now().strftime("%Y%m%d")))
     elif len(sys.argv) > 1 and sys.argv[1] == "results":   # 全レースの結果を保存（当夜の振り返り用）
         save_results_day(sys.argv[2] if len(sys.argv) > 2 else live.now().strftime("%Y%m%d"))
     else:
