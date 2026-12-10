@@ -593,7 +593,7 @@ def plan_message(cands, p, force=False, skips=None, mk=None):
             lines.append(f"⚠ {v}")
         for x in plans:
             lines.append(f"（{x['kind']}：いちばん良い組でも的中率{x['hit']*100:.0f}%・期待値{x.get('ev', x['hit'] * x['syn_d']):.2f}で、"
-                         f"基準（的中率{RELAX_HIT_MIN*100:.0f}%以上・期待値{RELAX_EV_MIN}以上）に届かず）")
+                         f"基準（的中率{RELAX_HIT_MIN*100:.0f}%以上・期待値{RELAX_EV_MIN}以上、本命以外の1着は{OTHER_HEAD_EV_MIN}以上）に届かず）")
     if not SHOW_LONGS:      # 大穴の追加提案は 2026-12-09 夜からいったん止めている（オーナー指定）
         return "\n".join(lines)
     chosen = {c for x in ok for _, c, _, _, _ in x["sel"]} if ok else set()
