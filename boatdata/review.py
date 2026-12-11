@@ -76,6 +76,45 @@ def results_web(d: str, keys) -> dict:
 
 
 RES_DIR = ROOT / "data" / "results"
+CACHE_DIR = ROOT / "data" / "review" / "dayres"
+RESCACHE: dict = {}   # (日付, 場, R) → parse_result の結果（同じ結果ページを何度も取りに行かないため。2026-12-11 うちはたさん了承 B）
+
+
+def cache_load(hd: str):
+    """その日に取った結果ページのメモを読み込む（予想の回が交代しても、夜の保存でも使い回す）."""
+    p = CACHE_DIR / f"{hd}.json"
+    if not p.exists():
+        return
+    try:
+        for k, o in json.loads(p.read_text()).items():
+            j, r = map(int, k.split("_"))
+            RESCACHE.setdefault((hd, j, r), o)
+    except Exception as e:  # noqa: BLE001
+        print("result cache load failed", e, flush=True)
+
+
+def cache_save(hd: str):
+    """メモをファイルに書く（git への保存は呼ぶ側で）. 返り値はファイルのパス（書かなかったら None）."""
+    d = {f"{j}_{r}": o for (h, j, r), o in RESCACHE.items() if h == hd}
+    if not d:
+        return None
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    p = CACHE_DIR / f"{hd}.json"
+    p.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":"), default=str))
+    return p
+
+
+def get_result(hd: str, j: int, r: int, need_pay: bool = True) -> dict:
+    """結果ページを1レース1回だけ取る. 着順だけでよければ need_pay=False（配当がまだでも使う）.
+    着順も出ていなければメモせず、次の機会にもう一度取る."""
+    k = (hd, int(j), int(r))
+    o = RESCACHE.get(k)
+    if o is not None and (o.get("t") or not need_pay):
+        return o
+    o = parse_result(live.get(f"{live.BASE}/raceresult?rno={r}&jcd={int(j):02d}&hd={hd}"))
+    if o.get("t") or any(str(x).startswith("fin") and o.get(x) for x in o):
+        RESCACHE[k] = o
+    return o
 
 
 def parse_result(soup) -> dict:
@@ -127,9 +166,10 @@ def save_results_day(hd: str) -> int:
     js = json.loads((ROOT / "data" / "picks" / f"{hd}.json").read_text())
     keys = sorted({(r["jcd"], r["rno"]) for r in js.get("all", []) + js.get("races", [])})
     rows = []
+    cache_load(hd)
     for j, r in keys:
         try:
-            o = parse_result(live.get(f"{live.BASE}/raceresult?rno={r}&jcd={j:02d}&hd={hd}"))
+            o = get_result(hd, j, r)
         except Exception as e:  # noqa: BLE001
             print("result fetch failed", j, r, e, flush=True); continue
         if o.get("t") or any(k.startswith("fin") for k in o):

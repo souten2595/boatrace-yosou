@@ -162,10 +162,13 @@ def day_trend(hd: str, jcd: int, rno: int, fetch: bool = True):
     from . import review
     for r in range(1, rno):
         k = (hd, jcd, r)
-        if k in DAYRES or not fetch:
+        if k in DAYRES:
+            continue
+        o = review.RESCACHE.get(k)       # 前の回・夜の保存と同じメモを使う（2026-12-11 B）
+        if o is None and not fetch:
             continue
         try:
-            o = review.parse_result(live.get(f"{live.BASE}/raceresult?rno={r}&jcd={jcd:02d}&hd={hd}"))
+            o = o if o is not None else review.get_result(hd, jcd, r, need_pay=False)   # 1レース1回だけ取り、メモを使い回す（2026-12-11 B）
         except Exception as e:  # noqa: BLE001
             print("day_trend fetch failed", k, e, flush=True)
             continue
@@ -197,6 +200,7 @@ def direct_p(jcd: int, rno: int, before: dict, hd: str | None = None):
 def decide(race: dict, hd: str) -> str:
     jcd, rno, tgt = race["jcd"], race["rno"], race["target"]
     before, odds = live.fetch_race(hd, jcd, rno, "pre")
+    LIVE_B.append(before); LIVE_O.append(odds)   # 記録係（live）の締切前の記録はこれを使う（2026-12-11 A、取り直さない）
     p0 = {int(k): v for k, v in race["p"].items()}
     p, notes = adjust(p0, before)
     try:
@@ -771,6 +775,25 @@ def plan_message(cands, p, force=False, skips=None, mk=None, tt=None, info=None,
 
 
 LOG, SAVED = [], [time.time()]
+LIVE_B, LIVE_O = [], []   # 締切前に取った直前情報・オッズ（data/live に記録として残す。2026-12-11 A）
+
+
+def save_live(hd: str):
+    """取った直前情報・オッズを data/live に小さなファイルで残す（記録係 live は締切前の分を取らなくなったため）."""
+    import pandas as pd
+    for kind, buf in (("before", LIVE_B), ("odds", LIVE_O)):
+        rows = [x for x in buf if x]
+        buf.clear()
+        if not rows:
+            continue
+        df = pd.DataFrame(rows)
+        day = str(df["date"].iloc[0])
+        f = live.LIVE / kind / day[:7] / f"{day}_{live.now():%H%M%S}_p.parquet"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        for c in df.columns:
+            if df[c].dtype == "float64":
+                df[c] = df[c].astype("float16" if kind == "odds" else "float32")
+        df.to_parquet(f, compression="zstd", compression_level=19, index=False)
 PENDING = []          # [作る時刻, 判断の記録]：買ったレースの振り返り待ち
 REVIEW_AFTER = 30     # 締切から何分後に振り返りを作るか（2026-12-10 オーナー指定「30分後とか」）
 REVIEW_GIVEUP = 90    # 結果が出ないまま締切からこの分数を過ぎたらあきらめる
@@ -785,7 +808,7 @@ def flush_reviews(hd: str, wait: bool = False):
             if live.now() < due:
                 continue
             try:
-                r = review.parse_result(live.get(f"{live.BASE}/raceresult?rno={x['rno']}&jcd={x['jcd']:02d}&hd={hd}"))
+                r = review.get_result(hd, x["jcd"], x["rno"])
             except Exception as e:  # noqa: BLE001
                 print("race review fetch failed", x["jcd"], x["rno"], e, flush=True)
                 r = {}
@@ -809,7 +832,24 @@ def save_log(hd: str):
     """判断の記録を小さなファイルで保存（答え合わせで使う。書き直さない）."""
     import subprocess
     SAVED[0] = time.time()
+    from . import review
+    try:
+        save_live(hd)
+        cp = review.cache_save(hd)
+    except Exception as e:  # noqa: BLE001
+        print("save live/cache failed", e, flush=True)
+        cp = None
+    subprocess.run(["git", "add", str(live.LIVE)], cwd=ROOT)
+    if cp:
+        subprocess.run(["git", "add", str(cp)], cwd=ROOT)
     if not LOG:
+        if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode != 0:
+            subprocess.run(["git", "commit", "-qm", f"締切前の記録 {hd}"], cwd=ROOT)
+            for _ in range(3):
+                subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
+                if subprocess.run(["git", "push", "-q"], cwd=ROOT).returncode == 0:
+                    break
+                time.sleep(5)
         return
     d = ROOT / "data" / "review" / "picks"
     d.mkdir(parents=True, exist_ok=True)
@@ -845,6 +885,8 @@ def loop(until_hhmm: str):
         print("no picks today"); return
     js = json.loads(f.read_text())
     KIM_TAB.update(js.get("kim_tab") or {})
+    from . import review as _rv
+    _rv.cache_load(hd)              # 前の回が取った結果ページのメモ（2026-12-11 B）
     try:
         setup_direct(hd)
         print("direct model ready", flush=True)
@@ -875,6 +917,12 @@ def loop(until_hhmm: str):
             t = live.now().replace(hour=h, minute=m, second=0)
             left = (t - live.now()).total_seconds() / 60
             if left < 4.5:      # 間に合わないレースは飛ばす（買う時間が必要）
+                if left >= 0.5:   # 記録だけは残す（記録係 live は締切前の分を取らないため）
+                    try:
+                        b, o = live.fetch_race(hd, r["jcd"], r["rno"], "pre")
+                        LIVE_B.append(b); LIVE_O.append(o)
+                    except Exception as e:  # noqa: BLE001
+                        print("pre record failed", key, e, flush=True)
                 print("skip (too late)", key, flush=True)
                 done.add(key)
                 continue

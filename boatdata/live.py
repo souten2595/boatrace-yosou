@@ -269,6 +269,12 @@ def chain(workflow: str, **inputs):
     print("chain", workflow, inputs, "ok" if r.returncode == 0 else r.stderr[:300], flush=True)
 
 
+# 締切前（pre）の直前情報・オッズは予想係（picks）が7分前に取ったものを記録に使う（同じページの取り直しをやめた。2026-12-11 うちはたさん了承 A）。
+# 記録係は締切直前（last）のオッズだけを取る。picks が止まったときに戻すなら PRE_IN_LIVE = True
+PRE_IN_LIVE = False
+PHASES = ((("pre", 0.5, 7.0),) if PRE_IN_LIVE else ()) + (("last", 0.2, 2.0),)
+
+
 def loop(until_hhmm: str):
     if now().hour < 6:
         print("深夜の起動なので何もしない", flush=True)
@@ -291,7 +297,7 @@ def loop(until_hhmm: str):
     while now() < end:
         for (jcd, rno), t in sorted(sched.items(), key=lambda x: x[1]):
             left = (t - now()).total_seconds() / 60
-            for phase, lo, hi in (("pre", 0.5, 7.0), ("last", 0.2, 2.0)):
+            for phase, lo, hi in PHASES:
                 if (jcd, rno, phase) in done or not (lo <= left <= hi):
                     continue
                 try:
