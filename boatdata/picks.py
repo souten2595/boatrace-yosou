@@ -252,7 +252,7 @@ def decide(race: dict, hd: str) -> str:
     head = f"{tag}🚤 {JCD[jcd]}{rno}R（{race['deadline']}締切）{race.get('race_name','')}"
     if tgt:
         head += f"\n狙い：{tgt}号艇 {nm.get(tgt,'')}\nクロの1着率 {p0[tgt]*100:.0f}%→直前情報で {p[tgt]*100:.0f}%"
-    msg = f"{head}\n\n📝 **クロの見解**\n{view}\n\n{msg_plan}"
+    msg = f"{head}\n\n{msg_plan}\n\n📝 **クロの見解**\n{view}"   # 買い目を先に（2026-12-12 うちはたさん指定）
     if race.get("only_buy") and "✅" not in msg_plan:
         return ""      # 全レース検索は条件を満たしたときだけ通知
     return msg
