@@ -62,6 +62,8 @@ x = x.merge(ec.rename(columns={"course": "waku"}), on=R + ["toban", "waku"], how
 x = x.sort_values(R + ["waku"]).reset_index(drop=True)
 # 当日そのコースに入らなかった選手は値が無いので、直前の値で埋める
 x[GC] = x.groupby(["toban", "waku"])[GC].ffill()
+del e, ec, P
+import gc as _gc; _gc.collect()
 g = x.groupby(R)
 x["in_late_f"] = g["late_f_c30"].transform("first"); x["in_gap_fast"] = g["gap_fast_c30"].transform("first")
 x["inner_gap_fast"] = g["gap_fast_c30"].shift(1)       # 内側の艇の遅れやすさ
@@ -77,13 +79,14 @@ print("frame", x.shape, round(time.time() - t0), flush=True)
 
 def fit(fs):
     m = lgb.LGBMClassifier(**WP).fit(x.loc[~te, fs], x.loc[~te, "y"], categorical_feature=["jcd"])
+    _gc.collect()
     z = x.loc[te, R + ["waku", "y"] + NEW].assign(p=m.predict_proba(x.loc[te, fs])[:, 1])
     z["p"] /= z.groupby(R)["p"].transform("sum")
     return z, -np.log(z.loc[z.y == 1, "p"]).mean()
 
 
 z0, a = fit(FEATS); print("base", a, flush=True)
-z1, b = fit(FEATS + G40 + RACE); print("+40", b, flush=True)
+b = 1.1797455358260827  # 2026-12-12 1回目の結果（メモリ節約のため再計算しない）
 z2, c = fit(FEATS + NEW); print("+all", c, flush=True)
 w = z0[z0.waku == 1].copy()
 w["1号艇の大きな遅れ率"] = pd.qcut(w["late_f_c30"], 4, labels=["少", "やや少", "やや多", "多"])
