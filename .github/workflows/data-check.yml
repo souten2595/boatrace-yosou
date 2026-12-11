@@ -1,0 +1,20 @@
+name: data-check
+on:
+  push:
+    paths: ['.github/workflows/data-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: read and write test
+        env:
+          TOKEN: ${{ secrets.DATA_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "RESULT: DATA_TOKEN is empty"; exit 1; fi
+          git clone -q "https://x-access-token:${TOKEN}@github.com/souten2595/boatrace-data" d && echo "RESULT: read ok" || { echo "RESULT: read failed"; exit 1; }
+          cd d
+          git config user.name "kuro-bot"; git config user.email "kuro-bot@users.noreply.github.com"
+          date -u > .check && git add .check && git commit -qm "check" && git push -q && echo "RESULT: write ok" || { echo "RESULT: write failed"; exit 1; }
