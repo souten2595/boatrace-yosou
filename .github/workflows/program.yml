@@ -32,6 +32,19 @@ jobs:
       - if: steps.done.outputs.skip != '1'
         run: python -m boatdata.program ${{ inputs.date || '' }}$( [ -z "${{ inputs.date }}" ] && TZ=Asia/Tokyo date +%F )
       - if: steps.done.outputs.skip != '1'
+        name: Save program first
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/program && git commit -qm "program only: $(TZ=Asia/Tokyo date +%F)" && git pull -q --rebase && git push -q || true
+      - if: steps.done.outputs.skip != '1'
+        name: Add swap
+        run: |
+          free -m
+          sudo swapoff -a || true
+          sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2 || true
+          free -m
+      - if: steps.done.outputs.skip != '1'
         name: Predict today
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
