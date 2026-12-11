@@ -14,7 +14,7 @@ jobs:
           TOKEN: ${{ secrets.DATA_TOKEN }}
         run: |
           TOKEN=$(printf %s "$TOKEN" | tr -d '[:space:]')
-          echo "token length ${#TOKEN}, prefix ${TOKEN:0:11}"
+          echo "token length ${#TOKEN}, starts github_pat: $([ "${TOKEN:0:11}" = github_pat_ ] && echo yes || echo no)"
           if [ -z "$TOKEN" ]; then echo "RESULT: DATA_TOKEN is empty"; exit 1; fi
           git clone -q "https://x-access-token:${TOKEN}@github.com/souten2595/boatrace-data" d && echo "RESULT: read ok" || { echo "RESULT: read failed"; exit 1; }
           cd d
