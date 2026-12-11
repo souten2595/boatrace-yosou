@@ -462,7 +462,25 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
                          else "人気が集まりすぎていて、買うと損になるので見送り。"))
     # 並び順：結論→展開（決まり手の見立て）→1着率→展示→…（2026-12-12 うちはたさん指定）
     first = [x for x in L if x.startswith("・結論")] + [x for x in L if x.startswith(("・展開", "・決まり手の見立て"))]
-    return "\n".join(first + [x for x in L if x not in first])
+    return _blocks(first + [x for x in L if x not in first])
+
+
+def _blocks(lines: list[str]) -> str:
+    """見解を見出しごとに区切り、文ごとに改行する（2026-12-12 うちはたさん指定「行で区切って見やすく」）."""
+    out = []
+    for x in lines:
+        t = x.lstrip("・").strip()
+        if t.startswith("展開は、"):
+            lab, body = "展開", t[len("展開は、"):]
+        elif "：" in t[:20]:
+            lab, body = t.split("：", 1)
+        else:
+            lab, body = "", t
+        sents = [z + "。" for z in body.split("。") if z.strip()]
+        if lab.startswith("1着率"):
+            sents = [z for z in body.rstrip("。").split("・") if z.strip()]
+        out.append((f"**{lab}**\n" if lab else "") + "\n".join(sents))
+    return "\n\n".join(out)
 
 
 # 展示STは本番STの予想には当てにしにくい（2026-12-09 オーナー指定）。展示と本番の関係が選手ごとに分かるまで（夜間収集の完了まで）軽く扱う
