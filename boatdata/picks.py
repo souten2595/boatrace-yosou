@@ -16,6 +16,7 @@ data/picks/<YYYYMMDD>.json の各レースについて:
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 import sys
 import time
@@ -283,6 +284,27 @@ def _lv(v, good, bad):
 KIM_TAB: dict = {}   # 決まり手ごとの2・3着の枠の割合（朝の picks の kim_tab）。loop で読み込む
 
 
+SLUMP = {"A1": 5.5, "A2": 4.8}   # 級別のわりに今の勝率が低いとき「不調」と書く（2026-12-12）
+SLOW_GAP = 0.08                  # 展示STが外の隣より .08 以上遅いとき展開に書く（2026-12-12）
+
+
+def _kim_short(kim, w, name):
+    """決まり手の見立てを短く（2026-12-12 うちはたさん指摘「長い」）：上位2つの決まり手と、1つ目のときの2着."""
+    from .kimarite import KNAME, VIEW_MIN_WINS
+    d = (kim or {}).get(str(w))
+    if not d:
+        return ""
+    pk = sorted(((int(k), v) for k, v in d["pk"].items()), key=lambda z: -z[1])
+    s = f"{w}号艇{name}が勝つなら" + "・".join(f"{KNAME[k]}{v*100:.0f}%" for k, v in pk[:2])
+    if d["n"] < VIEW_MIN_WINS:
+        s += "（本人の勝ちが少なく場の傾向）"
+    t = KIM_TAB.get(f"{w}-{pk[0][0]}") if pk else None
+    if t:
+        b2 = sorted(((int(b), x) for b, x in t["b2"].items()), key=lambda z: -z[1])[:2]
+        s += f"。{KNAME[pk[0][0]]}なら2着は" + "・".join(f"{b}号艇{x*100:.0f}%" for b, x in b2)
+    return s + "。"
+
+
 def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None, jcd=None, kim=None):
     """詳しい見解：結論／展開／1着率／展示／地力／モーター／他の艇／水面／不安要素（2026-12-12 うちはたさん指定の順）."""
     L = []
@@ -290,7 +312,9 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
     course = {w: int(before.get(f"ex_course{w}") or w) for w in range(1, 7)}  # 記録によっては 3.0 のような小数で入る
     tj = {w: before.get(f"tenji{w}") for w in range(1, 7) if before.get(f"tenji{w}")}
     fav = max(p, key=p.get)
-    w = tgt or fav
+    buy = "✅" in plan_text
+    heads = sorted({int(m) for m in re.findall(r"^・(\d)-\d-\d　", plan_text, re.M)})
+    w = tgt or (heads[0] if len(heads) == 1 else fav)   # 買うときは買う組の1着の艇を中心に（2026-12-12）
     n = lambda k: f"{k}号艇{nm.get(k, '')}"  # noqa: E731
     # 本命は決めない（2026-12-12 うちはたさん決定）。1着率の高い順に並べる
     top = sorted(p, key=p.get, reverse=True)[:3]
@@ -330,6 +354,8 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
         t = f"・地力：{n(w)}は" + (f"{cls}・" if cls else "") + (f"全国勝率{a['nat_win']:.2f}" if a.get("nat_win") else "")
         if a.get("c_win") is not None:
             t += f"、{course[w]}コースの1着率{a['c_win']*100:.0f}%・2連対率{(a.get('c_top2') or 0)*100:.0f}%"
+        if cls and a.get("nat_win") and a["nat_win"] < SLUMP.get(cls, 0):   # 級別は前期の成績（2026-12-12 うちはたさん指摘：鰐部 A1・3.72）
+            t += f"。級別は前期の{cls}だが、今の勝率は{a['nat_win']:.2f}で不調"
         nat = {k: v.get("nat_win") or 0 for k, v in info.items()}
         if nat:
             top = max(nat, key=nat.get)
@@ -431,35 +457,62 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
         if l1 is not None and l1 >= LATE_WARN:
             L.append(f"・スタート：1コースの{n(k1)}は遅れ癖あり（直近40走でSTが.{int(LATE_ST*100)}以上が{l1*100:.0f}%）。遅れれば{n(w)}が攻めるチャンス。")
 
-    # 展開と結論（従来の文章を流用）
+    # 展開（従来の文章を流用）
     base = make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st)
     i = base.find("展開")
     if i >= 0:
         j = min([k for k in (base.find("風", i), base.find("オッズとの", i), base.find("ただし", i)) if k > 0] or [len(base)])
         t = base[i:j]
+        # 展示で大きく遅れた艇（2026-12-12 うちはたさん指摘：2号艇の展示.25を無視して「横一線」と書いていた）
+        slow = []
+        byc = {c: k for k, c in course.items()}
+        for c in range(1, 6):
+            kc, ko = byc.get(c), byc.get(c + 1)
+            if kc is None or ko is None or ex.get(kc) is None or ex.get(ko) is None:
+                continue
+            if abs(ex[kc]) - abs(ex[ko]) >= SLOW_GAP:
+                slow.append(f"{c}コースの{n(kc)}は展示.{int(round(abs(ex[kc])*100)):02d}と外の{ko}号艇より遅く、"
+                            + ("本番も遅れれば外から攻められやすい" if c == 1 else f"本番も遅れれば壁にならず、{c+1}コースの{ko}号艇が攻めやすい形"))
+        if slow:
+            t = t.replace("スタートはほぼ横一線で", "普段の本番STではほぼ互角で").replace("スタートはほぼ横一線。", "普段の本番STではほぼ互角。")
+            t += "。".join(slow[:2]) + "。"
         if tt:
             sc = {}
             for (x, y, z), v in tt.items():
-                if x == fav:
+                if x == w:
                     sc[y] = sc.get(y, 0) + v
                     sc[z] = sc.get(z, 0) + v
             cand = [k for k in sorted(sc, key=sc.get, reverse=True)][:2]
             if cand:
-                t += f"2・3着の候補は{'と'.join(n(k) for k in cand)}。"
+                t += f"{n(w)}が勝つときの2・3着の候補は{'と'.join(n(k) for k in cand)}。"
         L.append("・" + t)
-    if kim and KIM_TAB:
+    if kim:
         try:
-            from .kimarite import view_text
-            rest = sorted((k for k in p if k != fav), key=p.get, reverse=True)
-            who = [fav] + ([tgt] if tgt and tgt != fav else rest[:1])
-            ks = [view_text(kim, KIM_TAB, k, nm.get(k, "")) for k in who]
-            ks = [k for k in ks if k]
-            if ks:
-                L.append("・決まり手の見立て：" + "".join(ks))
+            kt = _kim_short(kim, w, nm.get(w, ""))
+            if kt:
+                L.append("・決まり手の見立て：" + kt)
         except Exception as e:  # noqa: BLE001
             print("kimarite view failed", e, flush=True)
-    L.append("・結論：" + ("オッズとの釣り合いも取れていて、買いの判断。" if "✅" in plan_text
-                         else "人気が集まりすぎていて、買うと損になるので見送り。"))
+    # 結論：なぜ買うか／見送るか（2026-12-12 うちはたさん指摘：理由が無く、⚠とつながっていなかった）
+    mk = (LAST.get("mk") or {}) if isinstance(LAST, dict) else {}
+    evm = re.search(r"期待値[：:]?\s*([0-9.]+)", plan_text)
+    ev = float(evm.group(1)) if evm else None
+    if buy:
+        t = f"{n(w)}の1着から買い。クロの1着率{p.get(w, 0)*100:.0f}%"
+        if mk.get(w):
+            t += f"に対して市場は{mk[w]*100:.0f}%" + ("で、クロのほうが高く見ている" if p.get(w, 0) > mk[w] * 1.05 else "")
+        if ev is not None:
+            t += f"。オッズを掛けた期待値は{ev:.2f}で、基準{RELAX_EV_MIN}を上回る"
+        if risk:
+            t += "。下の⚠の不安要素も込みで計算した確率なので、それを見込んでも割に合うという判断"
+        L.append("・結論：" + t + "。")
+    else:
+        t = "どの組もオッズに比べて当たる確率が足りず、見送り"
+        if ev is not None:
+            t += f"（いちばん良い組でも期待値{ev:.2f}、基準{RELAX_EV_MIN}）"
+        if mk.get(fav):
+            t += f"。1着率トップの{n(fav)}はクロ{p[fav]*100:.0f}%・市場{mk[fav]*100:.0f}%"
+        L.append("・結論：" + t + "。")
     # 並び順：結論→展開（決まり手の見立て）→1着率→展示→…（2026-12-12 うちはたさん指定）
     first = [x for x in L if x.startswith("・結論")] + [x for x in L if x.startswith(("・展開", "・決まり手の見立て"))]
     return _blocks(first + [x for x in L if x not in first])
