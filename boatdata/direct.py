@@ -22,7 +22,10 @@ COURSE = ["act", "moved", "k_win", "k_st", "k_win_rank", "k_st_vs_inner", "n_mov
 TENJI = ["t_dev", "t_rank"]
 # コースに対する風向き（8方向＋無風の9種類。2026-12-11 うちはたさん決定、tools/eval_wind_dir.py で 1着 logloss −0.06%）
 WDIR = ["wdir9"]
-DFEATS = FEATS + WIND + COURSE + TENJI + WDIR
+# その日のその場の、それまでのレースのイン逃げ率（ボートレース日和の「場状況」から。2026-12-11 うちはたさん決定、
+# tools/eval_biyori.py で 1着 logloss −0.44%）。day_n＝それまでのレース数、day_in＝そのうち1コースが1着の割合
+DAY = ["day_n", "day_in"]
+DFEATS = FEATS + WIND + COURSE + TENJI + WDIR + DAY
 # 場の向き（直前情報の course_dir、tools/wind_map.py で確認）。平和島(4)はまだ記録なし
 COURSE_DIR = {1: 14, 2: 16, 3: 4, 5: 9, 6: 13, 7: 11, 8: 9, 9: 8, 10: 14, 11: 13, 12: 13, 13: 10, 14: 15,
               15: 7, 16: 13, 17: 11, 18: 7, 19: 11, 20: 10, 21: 1, 22: 2, 23: 12, 24: 3}
@@ -104,20 +107,32 @@ def train():
         d[["jcd", "rno"]] = d[["jcd", "rno"]].astype(int)
     e["waku"] = e["waku"].astype(int)
     r["wdir9"] = wdir_hist(r["jcd"], r["wind_dir"], r["wind"])
+    w1 = e[e["act"] == 1][RACE].assign(in_win=1.0)
+    f1 = load("entries")[RACE + ["course", "finish"]]
+    f1 = f1[(f1["course"] == 1)].assign(in_win=lambda d: (d["finish"] == 1).astype(float))[RACE + ["in_win"]]
+    f1["date"] = pd.to_datetime(f1["date"]).astype("datetime64[s]"); f1[["jcd", "rno"]] = f1[["jcd", "rno"]].astype(int)
+    r = r.merge(f1, on=RACE, how="left").sort_values(RACE)
+    g = r.groupby(["date", "jcd"])["in_win"]
+    r["day_n"] = g.cumcount()
+    r["day_in"] = (g.cumsum() - r["in_win"].fillna(0)) / r["day_n"].replace(0, np.nan)
+    r = r.drop(columns=["in_win"])
+    del w1
     x = x.merge(e, on=RACE + ["waku"], how="left").merge(r.drop(columns=["wind_dir"]), on=RACE, how="left")
     x = add(x, hc)
     m = lgb.LGBMClassifier(**PARAMS).fit(_num(x), x["y"], categorical_feature=["jcd"] + WDIR)
     return m, hc, ht, mt
 
 
-def predict(m, rows: pd.DataFrame, before: dict, hc: pd.DataFrame) -> dict[int, float]:
-    """rows: 当日のそのレースの朝の特徴（features.build の出力、6艇）。before: 直前情報."""
+def predict(m, rows: pd.DataFrame, before: dict, hc: pd.DataFrame, day: tuple | None = None) -> dict[int, float]:
+    """rows: 当日のそのレースの朝の特徴（features.build の出力、6艇）。before: 直前情報。
+    day: (その日のその場のそれまでのレース数, そのうち1コースが1着の割合)。分からなければ None."""
     x = rows.copy()
     x["act"] = [before.get(f"ex_course{int(w)}") or int(w) for w in x["waku"]]
     x["tenji"] = [before.get(f"tenji{int(w)}") for w in x["waku"]]
     x["wind"] = before.get("wind")
     x["wave"] = before.get("wave")
     x["wdir9"] = wdir_live(before.get("wind_dir"), before.get("wind"))
+    x["day_n"], x["day_in"] = (day if day else (np.nan, np.nan))
     x = add(x, hc)
     p = m.predict_proba(_num(x))[:, 1]
     p = p / p.sum()
