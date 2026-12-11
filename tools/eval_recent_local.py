@@ -61,7 +61,7 @@ print("frame", x.shape, round(time.time() - t0), flush=True)
 def fit(fs):
     m = lgb.LGBMClassifier(**WP).fit(x.loc[~te, fs], x.loc[~te, "y"], categorical_feature=["jcd"])
     p = m.predict_proba(x.loc[te, fs])[:, 1]; del m; gc.collect()
-    z = x.loc[te, R + ["waku", "y", "r10_win", "lc_n", "lc_win", "jcd"]].assign(p=p)
+    z = x.loc[te, R + ["waku", "y", "r10_win", "lc_n", "lc_win"]].assign(p=p)
     z["p"] /= z.groupby(R)["p"].transform("sum")
     return z, -np.log(z.loc[z.y == 1, "p"]).mean()
 
