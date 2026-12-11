@@ -198,6 +198,9 @@ def direct_p(jcd: int, rno: int, before: dict, hd: str | None = None):
     return direct.predict(CTX["model"], g, before, CTX["hc"], day=day)
 
 
+PERM = list(permutations(range(1, 7), 3))   # 記録の3連単の並び（tri・odds）
+
+
 def decide(race: dict, hd: str) -> str:
     jcd, rno, tgt = race["jcd"], race["rno"], race["target"]
     before, odds = live.fetch_race(hd, jcd, rno, "pre")
@@ -241,7 +244,11 @@ def decide(race: dict, hd: str) -> str:
     msg_plan = plan_message(cands, p, force=race.get('force', False), skips=skips, mk=mk, tt=tt, info=info, nm=nm)
     if LAST:   # 夜のレポートで「クロと市場の1着の見立て」を比べるため
         LAST.update(p={w: round(v, 3) for w, v in p.items()}, mk={w: round(v, 3) for w, v in mk.items()},
-                    skip={w: str(v) for w, v in skips.items()})
+                    skip={w: str(v) for w, v in skips.items()},
+                    # 試算を本番と同じ数字でやり直せるように（2026-12-12 うちはたさん了承）。並びは PERM（1-2-3, 1-2-4 … 6-5-4）
+                    p0={w: round(v, 3) for w, v in p0.items()},
+                    tri=[round(tt.get(k, 0.0), 5) for k in PERM],
+                    odds=[(round(float(odds[f"t{a}-{b}-{c}"]), 1) if odds.get(f"t{a}-{b}-{c}") else None) for a, b, c in PERM])
     try:
         view = detail_view(p0, p, before, tgt, nm, notes, msg_plan, race.get("st", {}), info, tt, jcd, race.get("kim")) if info else None
     except Exception as e:  # noqa: BLE001
