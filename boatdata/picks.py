@@ -284,7 +284,7 @@ KIM_TAB: dict = {}   # 決まり手ごとの2・3着の枠の割合（朝の pic
 
 
 def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None, jcd=None, kim=None):
-    """詳しい見解：本命／展示／地力／モーター／他の艇／水面／展開／結論（オーナー指定 2026-12-09）."""
+    """詳しい見解：結論／展開／1着率／展示／地力／モーター／他の艇／水面／不安要素（2026-12-12 うちはたさん指定の順）."""
     L = []
     ex = {w: before.get(f"ex_st{w}") for w in range(1, 7)}
     course = {w: int(before.get(f"ex_course{w}") or w) for w in range(1, 7)}  # 記録によっては 3.0 のような小数で入る
@@ -294,7 +294,7 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
     n = lambda k: f"{k}号艇{nm.get(k, '')}"  # noqa: E731
     # 本命は決めない（2026-12-12 うちはたさん決定）。1着率の高い順に並べる
     top = sorted(p, key=p.get, reverse=True)[:3]
-    head = "1着率（直前情報込み・カッコは朝）：" + "・".join(f"{n(k)} {p[k]*100:.0f}%（{p0.get(k, 0)*100:.0f}%）" for k in top) + "。"
+    head = "・1着率（直前情報込み・カッコは朝）：" + "・".join(f"{n(k)} {p[k]*100:.0f}%（{p0.get(k, 0)*100:.0f}%）" for k in top) + "。"
     if tgt and tgt not in top:
         head += f"狙いの{n(tgt)}は{p[tgt]*100:.0f}%（朝{p0.get(tgt, 0)*100:.0f}%）。"
     L.append(head)
@@ -460,7 +460,9 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
             print("kimarite view failed", e, flush=True)
     L.append("・結論：" + ("オッズとの釣り合いも取れていて、買いの判断。" if "✅" in plan_text
                          else "人気が集まりすぎていて、買うと損になるので見送り。"))
-    return "\n".join(L)
+    # 並び順：結論→展開（決まり手の見立て）→1着率→展示→…（2026-12-12 うちはたさん指定）
+    first = [x for x in L if x.startswith("・結論")] + [x for x in L if x.startswith(("・展開", "・決まり手の見立て"))]
+    return "\n".join(first + [x for x in L if x not in first])
 
 
 # 展示STは本番STの予想には当てにしにくい（2026-12-09 オーナー指定）。展示と本番の関係が選手ごとに分かるまで（夜間収集の完了まで）軽く扱う
