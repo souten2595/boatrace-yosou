@@ -84,6 +84,7 @@ def tri_table(race: dict, p0: dict[int, float], p: dict[int, float]) -> dict[tup
 
 
 TOP8_ONLY_BUY = True   # TOP8のレースも買いのときだけ通知（2026-12-11 うちはたさん決定）
+USE_DAY = True      # その日のその場のイン逃げ率を締切前の予想に使う（結果ページを当日のうちに取る）
 LAYOFF_DAYS = 180   # 長期休養：前の出走からこの日数以上あいた（tools/eval_layoff.py）
 LAYOFF_SHOW = 100   # 復帰からこの走数までは見解に書く（平均で戻るのに100走ほど）
 LATE_ST = 0.22      # 遅れ癖：このST以上を「遅れ」と数える
@@ -152,7 +153,31 @@ def _setup_direct(hd: str):
     CTX.update(model=m, hc=hc, rows=rows, loc=loc, base=base)
 
 
-def direct_p(jcd: int, rno: int, before: dict):
+DAYRES: dict = {}   # (日付, 場, R) → その日の結果で1コースが1着なら1.0・そうでなければ0.0（取れたものだけ）
+
+
+def day_trend(hd: str, jcd: int, rno: int, fetch: bool = True):
+    """その日のその場の、rno より前のレースのイン逃げ率（ボートレース日和の「場状況」）。
+    まだ取っていない前のレースの結果は公式の結果ページから1枚ずつ取る（1レース1回だけ、取れなければ次の機会に）."""
+    from . import review
+    for r in range(1, rno):
+        k = (hd, jcd, r)
+        if k in DAYRES or not fetch:
+            continue
+        try:
+            o = review.parse_result(live.get(f"{live.BASE}/raceresult?rno={r}&jcd={jcd:02d}&hd={hd}"))
+        except Exception as e:  # noqa: BLE001
+            print("day_trend fetch failed", k, e, flush=True)
+            continue
+        w = next((b for b in range(1, 7) if o.get(f"course{b}") == 1), None)
+        if w is None or not any(o.get(f"fin{b}") for b in range(1, 7)):
+            continue      # まだ結果が出ていない・中止
+        DAYRES[k] = 1.0 if o.get(f"fin{w}") == 1 else 0.0
+    v = [DAYRES[(hd, jcd, r)] for r in range(1, rno) if (hd, jcd, r) in DAYRES]
+    return (float(len(v)), (sum(v) / len(v)) if v else float("nan"))
+
+
+def direct_p(jcd: int, rno: int, before: dict, hd: str | None = None):
     if not CTX or not before:
         return None
     from . import direct
@@ -160,7 +185,13 @@ def direct_p(jcd: int, rno: int, before: dict):
     g = r[(r["jcd"] == jcd) & (r["rno"] == rno)]
     if len(g) < 5:
         return None
-    return direct.predict(CTX["model"], g, before, CTX["hc"])
+    day = None
+    if hd and USE_DAY:
+        try:
+            day = day_trend(hd, jcd, rno)
+        except Exception as e:  # noqa: BLE001
+            print("day_trend failed", e, flush=True)
+    return direct.predict(CTX["model"], g, before, CTX["hc"], day=day)
 
 
 def decide(race: dict, hd: str) -> str:
@@ -169,7 +200,7 @@ def decide(race: dict, hd: str) -> str:
     p0 = {int(k): v for k, v in race["p"].items()}
     p, notes = adjust(p0, before)
     try:
-        pd_ = direct_p(jcd, rno, before)
+        pd_ = direct_p(jcd, rno, before, hd)
     except Exception as e:  # noqa: BLE001
         print("direct model failed", e, flush=True)
         pd_ = None
