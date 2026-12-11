@@ -84,6 +84,8 @@ def tri_table(race: dict, p0: dict[int, float], p: dict[int, float]) -> dict[tup
 
 
 TOP8_ONLY_BUY = True   # TOP8のレースも買いのときだけ通知（2026-12-11 うちはたさん決定）
+LAYOFF_DAYS = 180   # 長期休養：前の出走からこの日数以上あいた（tools/eval_layoff.py）
+LAYOFF_SHOW = 100   # 復帰からこの走数までは見解に書く（平均で戻るのに100走ほど）
 LATE_ST = 0.22      # 遅れ癖：このST以上を「遅れ」と数える
 LATE_WARN = 0.25    # 遅れ癖の割合がこれ以上なら見解に書く（上位約3割。1号艇の1着率：遅れ癖約6%で66%、約35%で41%。tools/eval_late.py）
 CTX = {}   # 直前モデル（loop の最初に学習）: model, hc, rows
@@ -136,6 +138,17 @@ def _setup_direct(hd: str):
     lr = s.assign(late=(s["st"] >= LATE_ST).astype(float)).groupby("toban")["late"].agg(["mean", "size"])
     lr = lr[lr["size"] >= 20]["mean"]
     rows["late_rate"] = rows["toban"].astype(int).map(lr.set_axis(lr.index.astype(int)))
+    # 長期休養明け（前の出走から LAYOFF_DAYS 日以上あいた後、復帰して何走目か）。見解の1行だけ（2026-12-11 うちはたさん決定）
+    h = load("entries")[["date", "rno", "toban"]].copy()
+    h["date"] = pd.to_datetime(h["date"]); h = h[h["date"] < pd.to_datetime(hd)].sort_values(["toban", "date", "rno"])
+    h["gap"] = h.groupby("toban")["date"].diff().dt.days
+    last = h[h["gap"] >= LAYOFF_DAYS].groupby("toban").tail(1)[["toban", "date", "gap"]]
+    cnt = h.merge(last[["toban", "date"]].rename(columns={"date": "d0"}), on="toban")
+    k = cnt[cnt["date"] >= cnt["d0"]].groupby("toban").size()
+    info_l = last.set_index("toban").assign(k=k)
+    tb = rows["toban"].astype(int)
+    rows["layoff_k"] = tb.map(info_l["k"].set_axis(info_l.index.astype(int)))
+    rows["layoff_days"] = tb.map(info_l["gap"].set_axis(info_l.index.astype(int)))
     CTX.update(model=m, hc=hc, rows=rows, loc=loc, base=base)
 
 
@@ -223,7 +236,8 @@ def race_info(jcd: int, rno: int) -> dict:
     for _, x in g.iterrows():
         out[int(x["waku"])] = {k: (None if x.get(k) is None or x.get(k) != x.get(k) else x.get(k)) for k in (
             "cls", "nat_win", "loc_win", "c_win", "c_top2", "c_st", "a_st", "motor_no", "motor_2r",
-            "m_res", "m_res30", "m_tres30", "m_res_rank", "toban", "nig", "s_avg", "s_n", "c_n", "late_rate")}
+            "m_res", "m_res30", "m_tres30", "m_res_rank", "toban", "nig", "s_avg", "s_n", "c_n", "late_rate",
+                    "layoff_k", "layoff_days")}
     return out
 
 
@@ -348,6 +362,9 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
     if lw is not None and lw >= LATE_WARN:
         tail = "。1コースで遅れると外の艇に攻められやすい" if course[w] == 1 else ""
         risk.insert(0, f"{n(w)}は遅れ癖あり（直近40走でSTが.{int(LATE_ST*100)}以上が{lw*100:.0f}%）{tail}")
+    lk, ld = a.get("layoff_k"), a.get("layoff_days")
+    if lk is not None and lk == lk and lk + 1 <= LAYOFF_SHOW:
+        risk.insert(0, f"{n(w)}は長期休養明け（{int(ld)}日空いて復帰{int(lk)+1}走目）。休養明けは選手による差が大きく、予想がぶれやすい")
     if avg and avg >= 0.16:
         quick = [k for k in range(1, 7) if k != w and ((info.get(k) or {}).get("c_st") or 1) <= avg - 0.02]
         if quick:
