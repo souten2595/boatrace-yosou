@@ -22,12 +22,17 @@ from boatdata import live
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "backfill" / "before"
 WAIT = 5.0
+# どこまで古いレースを集めるか（2026-12-11 うちはたさん決定：2025年6月まで。選手ごとの各コース20走・各場5走が9割以上そろう範囲）
+OLDEST = "2025-06-01"
+# これより新しい日は、毎日の記録（live・picks の締切前の記録）で直前情報が残っているので集めない
+NEWEST = "2026-12-07"
 
 
 def targets() -> list[tuple[str, int, int]]:
     races = pd.concat([pd.read_parquet(f, columns=["date", "jcd", "rno"])
                        for f in sorted((ROOT / "data" / "races").glob("*.parquet"))])
     races["d"] = races["date"].dt.strftime("%Y-%m-%d")
+    races = races[(races["d"] >= OLDEST) & (races["d"] <= NEWEST)]
     done = set()
     for f in OUT.glob("*.parquet"):
         x = pd.read_parquet(f, columns=["date", "jcd", "rno"])
