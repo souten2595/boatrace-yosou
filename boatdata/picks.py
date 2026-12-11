@@ -292,8 +292,10 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
     fav = max(p, key=p.get)
     w = tgt or fav
     n = lambda k: f"{k}号艇{nm.get(k, '')}"  # noqa: E731
-    head = f"本命は{n(fav)}。直前情報を入れた1着率は{p[fav]*100:.0f}%（朝の予想{p0.get(fav, 0)*100:.0f}%）。"
-    if tgt and tgt != fav:
+    # 本命は決めない（2026-12-12 うちはたさん決定）。1着率の高い順に並べる
+    top = sorted(p, key=p.get, reverse=True)[:3]
+    head = "1着率（直前情報込み・カッコは朝）：" + "・".join(f"{n(k)} {p[k]*100:.0f}%（{p0.get(k, 0)*100:.0f}%）" for k in top) + "。"
+    if tgt and tgt not in top:
         head += f"狙いの{n(tgt)}は{p[tgt]*100:.0f}%（朝{p0.get(tgt, 0)*100:.0f}%）。"
     L.append(head)
 
@@ -418,7 +420,7 @@ def detail_view(p0, p, before, tgt, nm, notes, plan_text, avg_st, info, tt=None,
             if nv is not None and course.get(k) == k and nv <= 0.50:
                 risk.append(f"{k}コースの{n(k)}は逃し率{nv*100:.0f}%と低く、インを残しにくい相手")
     if p.get(w, 0) < 0.5:
-        risk.append(f"{n(w)}の1着率は{p[w]*100:.0f}%で、勝ち切るのは簡単ではない" if w != fav else f"本命の{n(w)}でも1着率{p[w]*100:.0f}%の混戦")
+        risk.append(f"{n(w)}の1着率は{p[w]*100:.0f}%で、勝ち切るのは簡単ではない" if w != fav else f"1着率トップの{n(w)}でも{p[w]*100:.0f}%の混戦")
     if wind is not None and wind >= 5:
         risk.append("風が強く、ターンが流れてインが残しにくい")
     if risk:
@@ -484,7 +486,7 @@ def make_view(p0, p, before, tgt, nm, notes, plan_text, avg_st):
     course = {w: int(before.get(f"ex_course{w}") or w) for w in range(1, 7)}  # 記録によっては 3.0 のような小数で入る
     rst = {w: _race_st(ex[w], avg.get(w)) for w in range(1, 7)}
     fav = max(p, key=p.get)
-    out.append(f"本命は{fav}号艇{nm.get(fav, '')}（1着率{p[fav]*100:.0f}%）。")
+    out.append("1着率の高い順：" + "・".join(f"{k}号艇{nm.get(k, '')}（{p[k]*100:.0f}%）" for k in sorted(p, key=p.get, reverse=True)[:3]) + "。")
 
     # 展示と本番のつながり（狙いの艇、狙いが無ければ本命）
     w = tgt or fav
@@ -584,7 +586,7 @@ SHOW_LONGS = False           # 大穴の追加提案（2026-12-09 夜からい�
 RELAX_HIT_MIN = 0.15         # 正式な条件（2026-12-10 から、オーナー指定）：的中率15%以上
 RELAX_EV_MIN = 1.2           # 正式な条件：期待値（予想の確率×100円単位に丸めた配分×下落見込みのオッズ）1.2以上
 OFFICIAL_MAX_N = 10          # 正式な条件：10点まで
-OTHER_HEAD_EV_MIN = 1.5      # 本命以外の艇の1着だけを買うときの期待値の基準（2026-12-10 オーナー決定）
+OTHER_HEAD_EV_MIN = 1.2      # 本命は決めず、どの艇の1着も同じ基準（2026-12-12 うちはたさん決定。2026-12-10〜12-11 は本命以外1.5）
 ORDERS = ("prob",)           # 買い目の足し方：prob＝当たりやすい順、ev＝1点ごとの期待値順
 WIDE_MAX_N = 20              # 高配当のときは広げてよい（2026-12-10 オーナー了承。期待値が上がるときだけ選ばれる）
 MKT_RATIO_MAX = 1.8          # クロの1着率が市場の見立ての1.8倍以上の艇は1着で買わない（2026-12-10 オーナー了承）
@@ -673,7 +675,7 @@ def reason_lines(best, p, mk=None, tt=None, info=None, nm=None) -> list[str]:
             extra = "。市場の見立てより高く、オッズに妙味があります"
         out.append(f"・1着：{h1}{extra}")
     else:
-        out.append(f"・1着：{h1}。本命は{who(fav)}（{pc(fav)}）ですが、人気しすぎでオッズが低いため、市場が軽く見ている艇を狙います")
+        out.append(f"・1着：{h1}。1着率は{who(fav)}（{pc(fav)}）のほうが高いですが、オッズを掛けた期待値はこちらが上です")
     if tt and len(heads) == 1:
         h = heads[0]
         ph = sum(v for k, v in tt.items() if k[0] == h) or 1
@@ -761,7 +763,7 @@ def plan_message(cands, p, force=False, skips=None, mk=None, tt=None, info=None,
             lines.append(f"⚠ {v}")
         for x in plans:
             lines.append(f"（{x['kind']}：いちばん良い組でも的中率{x['hit']*100:.0f}%・期待値{x.get('ev', x['hit'] * x['syn_d']):.2f}で、"
-                         f"基準（的中率{RELAX_HIT_MIN*100:.0f}%以上・期待値{RELAX_EV_MIN}以上、本命以外の1着は{OTHER_HEAD_EV_MIN}以上）に届かず）")
+                         f"基準（的中率{RELAX_HIT_MIN*100:.0f}%以上・期待値{RELAX_EV_MIN}以上）に届かず）")
     if not SHOW_LONGS:      # 大穴の追加提案は 2026-12-09 夜からいったん止めている（オーナー指定）
         return "\n".join(lines)
     chosen = {c for x in ok for _, c, _, _, _ in x["sel"]} if ok else set()
