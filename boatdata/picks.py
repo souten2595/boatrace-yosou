@@ -90,6 +90,8 @@ LAYOFF_DAYS = 180   # 長期休養：前の出走からこの日数以上あい�
 LAYOFF_SHOW = 100   # 復帰からこの走数までは見解に書く（平均で戻るのに100走ほど）
 LATE_ST = 0.22      # 遅れ癖：このST以上を「遅れ」と数える
 LATE_WARN = 0.25    # 遅れ癖の割合がこれ以上なら見解に書く（上位約3割。1号艇の1着率：遅れ癖約6%で66%、約35%で41%。tools/eval_late.py）
+USE_PLACEB = True   # 締切前に2・3着を作り直す（案B、boatdata/placeb.py。2026-12-12 うちはたさん決定）
+PLACEB: dict = {}   # 朝に学習した2・3着モデル（展示入り）
 CTX = {}   # 直前モデル（loop の最初に学習）: model, hc, rows
 
 
@@ -218,7 +220,18 @@ def decide(race: dict, hd: str) -> str:
         p = {w: v / s for w, v in p.items()}
     nm = {int(k): v for k, v in race["names"].items()}
 
-    tt = tri_table(race, p0, p)
+    tt = None
+    if PLACEB and pd_ and CTX:      # 締切前の1着率で2・3着を出し直す（案B、2026-12-12）
+        try:
+            from . import direct, placeb
+            g = CTX["rows"][(CTX["rows"]["jcd"] == jcd) & (CTX["rows"]["rno"] == rno)]
+            tt = placeb.tri(PLACEB, direct.prepare(g, before, CTX["hc"]), p)
+        except Exception as e:  # noqa: BLE001
+            print("placeb failed, fallback to tri_table", e, flush=True)
+            tt = None
+    src = "B"
+    if not tt or len(tt) < 60:
+        tt = tri_table(race, p0, p); src = "A"
     cands = []
     for a, b, c in permutations(range(1, 7), 3):
         if tgt and tgt not in (a, b):  # 狙いの艇が1着か2着（狙いが無いレースは全部）
@@ -246,7 +259,7 @@ def decide(race: dict, hd: str) -> str:
         LAST.update(p={w: round(v, 3) for w, v in p.items()}, mk={w: round(v, 3) for w, v in mk.items()},
                     skip={w: str(v) for w, v in skips.items()},
                     # 試算を本番と同じ数字でやり直せるように（2026-12-12 うちはたさん了承）。並びは PERM（1-2-3, 1-2-4 … 6-5-4）
-                    p0={w: round(v, 3) for w, v in p0.items()},
+                    p0={w: round(v, 3) for w, v in p0.items()}, tri_src=src,
                     tri=[round(tt.get(k, 0.0), 5) for k in PERM],
                     odds=[(round(float(odds[f"t{a}-{b}-{c}"]), 1) if odds.get(f"t{a}-{b}-{c}") else None) for a, b, c in PERM])
     try:
@@ -974,6 +987,10 @@ def loop(until_hhmm: str):
         print("direct model ready", flush=True)
     except Exception as e:  # noqa: BLE001
         print("direct model setup failed, fallback to rules:", e, flush=True)
+    if USE_PLACEB:      # 2・3着の作り直し（案B）。朝に学習したモデルが無ければ今までの tri_table（2026-12-12 うちはたさん決定）
+        from . import placeb
+        PLACEB.clear(); PLACEB.update(placeb.load(hd) or {})
+        print("placeb", "ready" if PLACEB else "missing → tri_table", flush=True)
     # TOP8の見送りも必ず送る仕組みはやめた（2026-12-11 うちはたさん決定）。全レースとも買いのときだけ送る
     races = [dict(r, only_buy=True) for r in js["races"]] if TOP8_ONLY_BUY else js["races"]
     seen = {(r["jcd"], r["rno"]) for r in races}

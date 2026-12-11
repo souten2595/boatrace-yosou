@@ -97,6 +97,13 @@ def _num(x):
 
 def train():
     """過去データ全部で直前モデルを学習。(モデル, hc, ht, mt) を返す（当日の特徴づくりに使う）."""
+    x, hc, ht, mt = frame()
+    m = lgb.LGBMClassifier(**PARAMS).fit(_num(x), x["y"], categorical_feature=["jcd"] + WDIR)
+    return m, hc, ht, mt
+
+
+def frame():
+    """直前モデルの学習データ（展示・進入・風・風向き・当日のイン逃げ率入り）。(x, hc, ht, mt)."""
     x, hc, ht, mt = training_frame()
     x["jcd"] = x["jcd"].astype(int)
     x["date"] = x["date"].astype("datetime64[s]")
@@ -119,13 +126,11 @@ def train():
     del w1
     x = x.merge(e, on=RACE + ["waku"], how="left").merge(r.drop(columns=["wind_dir"]), on=RACE, how="left")
     x = add(x, hc)
-    m = lgb.LGBMClassifier(**PARAMS).fit(_num(x), x["y"], categorical_feature=["jcd"] + WDIR)
-    return m, hc, ht, mt
+    return x, hc, ht, mt
 
 
-def predict(m, rows: pd.DataFrame, before: dict, hc: pd.DataFrame, day: tuple | None = None) -> dict[int, float]:
-    """rows: 当日のそのレースの朝の特徴（features.build の出力、6艇）。before: 直前情報。
-    day: (その日のその場のそれまでのレース数, そのうち1コースが1着の割合)。分からなければ None."""
+def prepare(rows: pd.DataFrame, before: dict, hc: pd.DataFrame, day: tuple | None = None) -> pd.DataFrame:
+    """当日のそのレースの朝の特徴に直前情報を足した特徴（predict と2・3着の作り直し placeb で使う）."""
     x = rows.copy()
     x["act"] = [before.get(f"ex_course{int(w)}") or int(w) for w in x["waku"]]
     x["tenji"] = [before.get(f"tenji{int(w)}") for w in x["waku"]]
@@ -133,7 +138,13 @@ def predict(m, rows: pd.DataFrame, before: dict, hc: pd.DataFrame, day: tuple | 
     x["wave"] = before.get("wave")
     x["wdir9"] = wdir_live(before.get("wind_dir"), before.get("wind"))
     x["day_n"], x["day_in"] = (day if day else (np.nan, np.nan))
-    x = add(x, hc)
+    return add(x, hc)
+
+
+def predict(m, rows: pd.DataFrame, before: dict, hc: pd.DataFrame, day: tuple | None = None) -> dict[int, float]:
+    """rows: 当日のそのレースの朝の特徴（features.build の出力、6艇）。before: 直前情報。
+    day: (その日のその場のそれまでのレース数, そのうち1コースが1着の割合)。分からなければ None."""
+    x = prepare(rows, before, hc, day)
     p = m.predict_proba(_num(x))[:, 1]
     p = p / p.sum()
     return {int(w): float(v) for w, v in zip(x["waku"], p)}

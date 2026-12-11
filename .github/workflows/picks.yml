@@ -26,6 +26,11 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q -r requirements.txt
+      - id: d
+        run: echo "hd=$(TZ=Asia/Tokyo date +%Y%m%d)" >> $GITHUB_OUTPUT
+      - uses: actions/cache/restore@v4      # 朝に学習した2・3着モデル（案B）。無ければ picks は今までの tri_table
+        continue-on-error: true
+        with: {path: ".cache/placeb_${{ steps.d.outputs.hd }}.pkl", key: "placeb-${{ steps.d.outputs.hd }}"}
       - name: Run
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
