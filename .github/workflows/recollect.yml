@@ -1,0 +1,39 @@
+name: recollect
+# 見出しの読み取りミス（レース名の空白）で抜けた・混ざった丸亀・下関のレースを、公式ファイルから1回だけ取り直す
+# （2026-12-12 うちはたさん了承。済んだら data/review/recollect_20261212.done ができ、以後は何もしない）
+on:
+  schedule:
+    - cron: "7 13 * * *"   # 22:07 JST（夜のレースが終わってから。夜間収集 00:30 より前）
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  recollect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Already done?
+        id: done
+        run: |
+          if [ -f data/review/recollect_20261212.done ]; then echo "skip=1" >> $GITHUB_OUTPUT; echo "取り直しは済んでいます"; fi
+      - if: steps.done.outputs.skip != '1'
+        uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - if: steps.done.outputs.skip != '1'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lhasa
+      - if: steps.done.outputs.skip != '1'
+        run: pip install -q -r requirements.txt
+      - if: steps.done.outputs.skip != '1'
+        run: python -m boatdata.recollect
+      - if: steps.done.outputs.skip != '1'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/races data/entries data/payouts data/racers data/review/recollect_20261212.done
+          git diff --cached --quiet && exit 0
+          git commit -qm "過去データの取り直し（丸亀・下関、レース名の空白）"
+          git pull -q --rebase && git push -q
