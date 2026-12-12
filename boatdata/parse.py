@@ -108,7 +108,7 @@ def parse_b(raw: bytes, d: date):
 
 # ---------------------------------------------------------------- 競走成績 K
 RE_K_RACE = re.compile(
-    r"^\s*(\d{1,2})R\s+(\S+)\s+(進入固定)?\s*H(\d+)m\s+(\S+)\s+風\s+(\S+)\s+(\d+)m\s+波\s+(\d+)cm"
+    r"^\s*(\d{1,2})R\s+(.+?)\s+(進入固定)?\s*H(\d+)m\s+(\S+)\s+風\s+(\S+)\s+(\d+)m\s+波\s+(\d+)cm"
 )
 RE_K_HEAD = re.compile(r"着\s*艇\s*登番.*レースタイム\s*(\S*)")
 RE_PAY = re.compile(r"^\s*(単勝|複勝|2連単|2連複|拡連複|3連単|3連複)?\s+([\d-]+)\s+(\d+)(?:\s+人気\s+(\d+))?")
@@ -147,6 +147,10 @@ def parse_k(raw: bytes, d: date):
         for ln in lines:
             t = _n(ln.decode(ENC, "replace"))
             m = RE_K_RACE.match(t)
+            if m is None and re.match(r"^\s*\d{1,2}R\s", t) and "風" in t and "波" in t:
+                rno = None  # 見出しが読めないレースは結果・配当を前のレースに混ぜない
+                print("K header not parsed:", jcd, t.strip()[:60], flush=True)
+                continue
             if m:
                 rno = int(m.group(1))
                 wd = m.group(6)
