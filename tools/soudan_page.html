@@ -187,7 +187,7 @@ function renderPattern(){
     const show=L.slice(0,60);
     h+=`<table><tr><th>買い目</th><th>クロの的中率</th><th>目安オッズ</th></tr>`+show.map(x=>`<tr><td>${w(x.a)}-${w(x.b)}-${w(x.c)}</td><td>${(x.p*100).toFixed(2)}%</td><td>${(1.2/x.p).toFixed(1)}倍〜</td></tr>`).join("")+`</table>`;
     if(L.length>60)h+=`<p class="note">ほか${L.length-60}点（並びの下位）は省略。</p>`;
-    h+=`<p class="note">目安オッズ＝この倍率以上なら、クロの見立てで期待値1.2（買いの基準）に届く。締切前のオッズの下がりは含みません。クロの見立ては朝の予想（展示前）です。</p>`;
+    h+=`<p class="note">目安オッズ＝この倍率以上なら、クロの見立てで期待値1.2に届く。締切前のオッズの下がりは含みません。クロの見立ては朝の予想（展示前）です。</p>`;
   }else h+=`<div class="note">条件に合う買い目がありません。</div>`;
   h+=`</div></div>`;$("pattern").innerHTML=h;
   $("pattern").querySelectorAll(".tg").forEach(el=>el.onclick=()=>{const b=+el.dataset.w,i=el.dataset.i;
@@ -209,7 +209,7 @@ function renderKuro(){
     for(let x=1;x<=6;x++)for(let y=1;y<=6;y++)for(let z=1;z<=6;z++){if(x==y||y==z||x==z)continue;const p=T[k++];if(x!=a)continue;tot+=p;s[y]=(s[y]||0)+p;t[z]=(t[z]||0)+p}
     const fmt=o=>Object.entries(o).sort((q,r)=>r[1]-q[1]).slice(0,3).map(([b,v])=>`${w(+b)} ${(v/tot*100).toFixed(0)}%`).join(" ");
     h+=`<div style="margin-top:8px;font-size:13px"><b>${a}号艇が勝ったときの2着</b><br>${fmt(s)}</div><div style="margin-top:4px;font-size:13px"><b>3着</b><br>${fmt(t)}</div>`}
-  h+=`<p class="note">買い・見送りの判断は締切前の展示・オッズを入れた Discord の通知が正です。</p></div></div>`;
+  h+=`</div></div>`;
   $("kuro").innerHTML=h;
 }
 init();
