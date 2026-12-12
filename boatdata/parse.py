@@ -59,7 +59,7 @@ def _split_venues(raw: bytes, kind: str):
 
 
 # ---------------------------------------------------------------- 番組表 B
-RE_B_RACE = re.compile(r"^\s*(\d{1,2})R\s+(\S+)\s+(進入固定)?\s*H(\d+)m\s+電話投票締切予定(\d{1,2}):(\d{2})")
+RE_B_RACE = re.compile(r"^\s*(\d{1,2})R\s+(.+?)\s+(進入固定)?\s*H(\d+)m\s+電話投票締切予定(\d{1,2}):(\d{2})")  # レース名に空白があっても読む（2026-12-12 下関5R・7R）
 RE_DAY = re.compile(r"第\s*(\d+)日")
 
 
@@ -76,6 +76,10 @@ def parse_b(raw: bytes, d: date):
                 if m:
                     day_no = int(m.group(1))
             m = RE_B_RACE.match(t)
+            if m is None and re.match(r"^\s*\d{1,2}R\s", t) and "締切" in t:
+                rno = None  # 見出しが読めないレースは出走表を前のレースに混ぜない
+                print("B header not parsed:", jcd, t.strip()[:60], flush=True)
+                continue
             if m:
                 rno = int(m.group(1))
                 races.append({
