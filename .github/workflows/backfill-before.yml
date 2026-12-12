@@ -18,13 +18,14 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
+      - name: Get data
+        env: {DATA_TOKEN: "${{ secrets.DATA_TOKEN }}"}
+        run: sh tools/data_checkout.sh
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q -r requirements.txt
       - name: Backfill
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ -n "${{ inputs.limit }}" ]; then python -m boatdata.backfill_before --limit ${{ inputs.limit }}; exit 0; fi
           h=$(TZ=Asia/Tokyo date +%H)
           if [ $h -lt 4 ]; then u=03:58; else u=07:30; fi

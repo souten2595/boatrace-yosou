@@ -17,6 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Get data
+        env: {DATA_TOKEN: "${{ secrets.DATA_TOKEN }}"}
+        run: sh tools/data_checkout.sh
       - name: Already done?
         id: done
         run: |
@@ -34,9 +37,7 @@ jobs:
       - if: steps.done.outputs.skip != '1'
         name: Save program first
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/program && git commit -qm "program only: $(TZ=Asia/Tokyo date +%F)" && git pull -q --rebase && git push -q || true
+          python3 -m boatdata.store "program only: $(TZ=Asia/Tokyo date +%F)" data/program || true
       - if: steps.done.outputs.skip != '1'
         name: Add swap
         run: |
@@ -50,7 +51,6 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python -m boatdata.predict_today $( [ -n "${{ inputs.date }}" ] && echo "${{ inputs.date }}" | tr -d - || TZ=Asia/Tokyo date +%Y%m%d )
       - if: steps.done.outputs.skip != '1'
+        name: Save picks
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/program data/picks && git commit -qm "program: $(TZ=Asia/Tokyo date +%F)" && git pull -q --rebase && git push -q || true
+          python3 -m boatdata.store "program: $(TZ=Asia/Tokyo date +%F)" data/program data/picks

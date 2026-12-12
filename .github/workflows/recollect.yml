@@ -16,6 +16,9 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+      - name: Get data
+        env: {DATA_TOKEN: "${{ secrets.DATA_TOKEN }}"}
+        run: sh tools/data_checkout.sh
       - name: Already done?
         id: done
         run: |
@@ -31,9 +34,4 @@ jobs:
         run: python -m boatdata.recollect
       - if: steps.done.outputs.skip != '1'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/races data/entries data/payouts data/racers data/review/recollect_20261212.done
-          git diff --cached --quiet && exit 0
-          git commit -qm "過去データの取り直し（丸亀・下関、レース名の空白）"
-          git pull -q --rebase && git push -q
+          python3 -m boatdata.store "過去データの取り直し（丸亀・下関、レース名の空白）" data/races data/entries data/payouts data/racers data/review/recollect_20261212.done

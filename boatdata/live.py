@@ -239,15 +239,8 @@ def fetch_race(hd: str, jcd: int, rno: int, phase: str) -> tuple[dict | None, di
 
 
 def git_save(msg: str):
-    subprocess.run(["git", "add", "data/live"], cwd=ROOT)
-    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0:
-        return
-    subprocess.run(["git", "commit", "-qm", msg], cwd=ROOT)
-    for _ in range(3):
-        subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
-        if subprocess.run(["git", "push", "-q"], cwd=ROOT).returncode == 0:
-            return
-        time.sleep(5)
+    from . import store
+    store.save([ROOT / "data" / "live"], msg)
 
 
 

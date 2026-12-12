@@ -11,6 +11,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Get data
+        env: {DATA_TOKEN: "${{ secrets.DATA_TOKEN }}"}
+        run: sh tools/data_checkout.sh
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q -r requirements.txt

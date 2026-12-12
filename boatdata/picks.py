@@ -912,7 +912,6 @@ def flush_reviews(hd: str, wait: bool = False):
 
 def save_log(hd: str):
     """判断の記録を小さなファイルで保存（答え合わせで使う。書き直さない）."""
-    import subprocess
     SAVED[0] = time.time()
     from . import review
     try:
@@ -921,35 +920,20 @@ def save_log(hd: str):
     except Exception as e:  # noqa: BLE001
         print("save live/cache failed", e, flush=True)
         cp = None
-    subprocess.run(["git", "add", str(live.LIVE)], cwd=ROOT)
-    if cp:
-        subprocess.run(["git", "add", str(cp)], cwd=ROOT)
+    from . import store
+    base = [live.LIVE] + ([cp] if cp else [])
     if not LOG:
-        if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode != 0:
-            subprocess.run(["git", "commit", "-qm", f"締切前の記録 {hd}"], cwd=ROOT)
-            for _ in range(3):
-                subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
-                if subprocess.run(["git", "push", "-q"], cwd=ROOT).returncode == 0:
-                    break
-                time.sleep(5)
+        store.save(base, f"締切前の記録 {hd}")
         return
     d = ROOT / "data" / "review" / "picks"
     d.mkdir(parents=True, exist_ok=True)
     p = d / f"{hd}_{live.now():%H%M%S}.json"
     p.write_text(json.dumps(LOG, ensure_ascii=False, separators=(",", ":")))
     LOG.clear()
-    subprocess.run(["git", "add", str(p)], cwd=ROOT)
-    subprocess.run(["git", "add", str(ROOT / "data" / "review" / "races")], cwd=ROOT)
-    subprocess.run(["git", "commit", "-qm", f"判断の記録 {p.name}"], cwd=ROOT)
-    for _ in range(3):
-        subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
-        if subprocess.run(["git", "push", "-q"], cwd=ROOT).returncode == 0:
-            return
-        time.sleep(5)
+    store.save(base + [p, ROOT / "data" / "review" / "races"], f"判断の記録 {p.name}")
 
 
 def loop(until_hhmm: str):
-    import subprocess
     if live.now().hour < 6:
         print("深夜の起動なので何もしない", flush=True)
         return
@@ -962,7 +946,8 @@ def loop(until_hhmm: str):
             break
         print("朝の予想を待っています", flush=True)
         time.sleep(120)
-        subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
+        from . import store
+        store.pull()
     if not f.exists():
         print("no picks today"); return
     js = json.loads(f.read_text())
@@ -1037,7 +1022,6 @@ def loop(until_hhmm: str):
 
 def tonight_review(hd: str, races: list):
     """夜の回：最後のレースの確定を待って、その日の答え合わせを Discord へ."""
-    import subprocess
     from . import review
     last = max(races, key=lambda r: r["deadline"])["deadline"]
     h, m = map(int, last.split(":"))
@@ -1052,13 +1036,8 @@ def tonight_review(hd: str, races: list):
     mark = ROOT / "data" / "review" / "tonight" / f"{hd}.done"   # 二重送信を防ぐ印
     mark.parent.mkdir(parents=True, exist_ok=True)
     mark.write_text("sent\n")
-    subprocess.run(["git", "add", "data/review", "data/results"], cwd=ROOT)
-    subprocess.run(["git", "commit", "-qm", f"当日の答え合わせ {hd}"], cwd=ROOT)
-    for _ in range(3):
-        subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
-        if subprocess.run(["git", "push", "-q"], cwd=ROOT).returncode == 0:
-            return
-        time.sleep(5)
+    from . import store
+    store.save([ROOT / "data" / "review", ROOT / "data" / "results"], f"当日の答え合わせ {hd}")
 
 
 if __name__ == "__main__":

@@ -5,6 +5,11 @@
 # 2. 直前モデルの学習を後ろで始める（約2分20秒。終わると .cache/direct_<日付>_*.pkl ができ、以後の予想・試算がすぐ動く）
 #    進み具合は .cache/setup.log
 cd "$(dirname "$0")/.." || exit 1
+# 0. データ（2026-12-12〜 非公開リポジトリ boatrace-data）を data/ に取り出す。
+#    事前にチャットで add_repo souten2595/boatrace-data をしておく（git の通り道が開く）
+if [ ! -d data/.git ] && [ -z "$(ls -A data 2>/dev/null)" ]; then
+  rm -rf data && git clone -q --depth 50 https://github.com/souten2595/boatrace-data data && echo "データ取り出しOK"
+fi
 pip install -q --break-system-packages -r requirements.txt 2>&1 | grep -v "^WARNING" || true
 mkdir -p .cache
 HD=$(ls data/program/*.parquet | sed 's#.*/##; s#\.parquet##' | sort | tail -1)

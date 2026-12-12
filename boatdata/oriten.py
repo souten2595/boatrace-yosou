@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import subprocess
 import time
 import urllib.request
 from collections import deque
@@ -185,13 +184,8 @@ def save(rows: list[dict]):
     OUT.mkdir(parents=True, exist_ok=True)
     p = OUT / f"{live.now():%Y%m%d_%H%M%S}.parquet"
     df.to_parquet(p, compression="zstd", compression_level=19, index=False)
-    subprocess.run(["git", "add", str(p)], cwd=ROOT)
-    subprocess.run(["git", "commit", "-qm", f"オリジナル展示 {len(df)}レース"], cwd=ROOT)
-    for _ in range(3):
-        subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
-        if subprocess.run(["git", "push", "-q"], cwd=ROOT).returncode == 0:
-            return
-        time.sleep(5)
+    from . import store
+    store.save([p], f"オリジナル展示 {len(df)}レース")
 
 
 def main():
