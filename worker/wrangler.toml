@@ -1,6 +1,6 @@
 # 時計役（2026-12-12〜）：Cloudflare Workers の定時起動から GitHub のワークフローを決まった時刻に起動する。
 # GitHub の定時実行は遅れたり飛ばされたりするため。無料プランは定時起動が1アカウント5つまでなので、5分ごとの1本で表を見て起動する。
-# デプロイは .github/workflows/worker-deploy.yml（worker/ を変えて main に保存すると自動）。
+# （2026-12-12 workers.dev の準備済み）デプロイは .github/workflows/worker-deploy.yml（worker/ を変えて main に保存すると自動）。
 name = "kuro-clock"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
