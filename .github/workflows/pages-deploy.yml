@@ -9,8 +9,6 @@ on:
     inputs:
       date: {description: "YYYYMMDD（空なら最新の朝の予想）", required: false, default: ""}
 concurrency: {group: pages, cancel-in-progress: false}
-env:
-  PROJECT: kuro-sd-ky3jqj
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -34,10 +32,23 @@ jobs:
           a=$(printf %s "$A" | tr -d '[:space:]'); b=$(printf %s "$B" | tr -d '[:space:]')
           echo "::add-mask::$a"; echo "::add-mask::$b"
           echo "CLOUDFLARE_API_TOKEN=$a" >> $GITHUB_ENV; echo "CLOUDFLARE_ACCOUNT_ID=$b" >> $GITHUB_ENV
+          # ページの名前は秘密の値から作り、ログでは伏せる（公開リポジトリから URL が分からないように）
+          pj="kuro-sd-$(printf %s "$b-soudan" | sha256sum | cut -c1-10)"
+          echo "::add-mask::$pj"; echo "PROJECT=$pj" >> $GITHUB_ENV
       - uses: actions/setup-node@v4
         with: {node-version: "22"}
       - name: Deploy
         run: |
           npx -y wrangler@4 pages project create "$PROJECT" --production-branch main 2>/dev/null || true
           npx -y wrangler@4 pages deploy site --project-name "$PROJECT" --branch main --commit-dirty=true
-          echo "URL: https://$PROJECT.pages.dev"
+          # 最初に試しに作った名前（公開側に出てしまった）は消す
+          npx -y wrangler@4 pages project delete kuro-sd-ky3jqj --yes 2>/dev/null || true
+      - name: Save URL (private)
+        env: {DATA_TOKEN: "${{ secrets.DATA_TOKEN }}"}
+        run: |
+          # URL は非公開リポジトリにだけ書く（チャットのクロが読む）
+          T=$(printf %s "$DATA_TOKEN" | tr -d '[:space:]'); echo "::add-mask::$T"
+          git clone -q --depth 1 "https://x-access-token:${T}@github.com/souten2595/boatrace-data.git" /tmp/bd
+          mkdir -p /tmp/bd/review && echo "https://$PROJECT.pages.dev" > /tmp/bd/review/soudan_url.txt
+          cd /tmp/bd && git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add review/soudan_url.txt && (git diff --cached --quiet || (git commit -qm "相談ページのURL" && git push -q))
