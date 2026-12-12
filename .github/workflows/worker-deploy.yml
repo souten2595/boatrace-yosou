@@ -1,0 +1,30 @@
+name: worker-deploy
+# 時計役（worker/）を Cloudflare に置く。worker/ を変えて main に保存すると自動で動く
+on:
+  push:
+    branches: [main]
+    paths: ["worker/**", ".github/workflows/worker-deploy.yml"]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trim secrets
+        env:
+          A: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          B: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          C: ${{ secrets.DISPATCH_TOKEN }}
+        run: |
+          for v in A B C; do x=$(eval printf %s \"\$$v\" | tr -d '[:space:]'); echo "::add-mask::$x"; done
+          echo "CLOUDFLARE_API_TOKEN=$(printf %s "$A" | tr -d '[:space:]')" >> $GITHUB_ENV
+          echo "CLOUDFLARE_ACCOUNT_ID=$(printf %s "$B" | tr -d '[:space:]')" >> $GITHUB_ENV
+          echo "DISPATCH_TOKEN=$(printf %s "$C" | tr -d '[:space:]')" >> $GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Deploy
+        working-directory: worker
+        run: |
+          npx -y wrangler@4 deploy
+          printf %s "$DISPATCH_TOKEN" | npx -y wrangler@4 secret put DISPATCH_TOKEN

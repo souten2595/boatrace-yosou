@@ -1,0 +1,13 @@
+name: clock-ping
+# 時計役（Cloudflare）のテスト用：時計役から起動されたことを記録するだけ。何も保存・通知しない
+on:
+  workflow_dispatch:
+    inputs:
+      at: {description: "時計役が起動した時刻（日本時間）", required: false, default: ""}
+      would: {description: "本番ならこの時間に起動する予定", required: false, default: ""}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "clock at=${{ inputs.at }} now=$(TZ=Asia/Tokyo date +%FT%T) would=${{ inputs.would }}"
