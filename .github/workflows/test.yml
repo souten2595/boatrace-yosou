@@ -1,0 +1,20 @@
+name: test
+# 読み取りと検査のテスト（2026-12-12 D）。プログラムを保存するたびに自動で走る。失敗は data/review/health に残す
+on:
+  push:
+    paths: ["boatdata/**", "tests/**", ".github/workflows/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r requirements.txt pytest
+      - run: python -m pytest -q tests
+      - if: failure()
+        run: sh tools/record_fail.sh test

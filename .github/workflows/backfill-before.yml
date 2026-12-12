@@ -29,3 +29,5 @@ jobs:
           h=$(TZ=Asia/Tokyo date +%H)
           if [ $h -lt 4 ]; then u=03:58; else u=07:30; fi
           python -m boatdata.backfill_before --until $u
+      - if: failure()
+        run: sh tools/record_fail.sh backfill-before

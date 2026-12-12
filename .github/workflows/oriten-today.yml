@@ -19,3 +19,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           python -m boatdata.oriten --today
+      - if: failure()
+        run: sh tools/record_fail.sh oriten-today

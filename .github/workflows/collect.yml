@@ -36,8 +36,9 @@ jobs:
             echo "start=${{ inputs.start }}" >> $GITHUB_OUTPUT
             echo "end=${{ inputs.end }}" >> $GITHUB_OUTPUT
           else
-            y=$(TZ=Asia/Tokyo date -d yesterday +%F)
-            echo "start=$y" >> $GITHUB_OUTPUT; echo "end=$y" >> $GITHUB_OUTPUT
+            # 直近7日を見る（取り込み済みの日は飛ばす。失敗や公式ファイルの遅れで抜けた日を自動で取り戻す。2026-12-12 C）
+            echo "start=$(TZ=Asia/Tokyo date -d '7 days ago' +%F)" >> $GITHUB_OUTPUT
+            echo "end=$(TZ=Asia/Tokyo date -d yesterday +%F)" >> $GITHUB_OUTPUT
           fi
       - name: Collect
         run: python -m boatdata.collect ${{ steps.r.outputs.start }} ${{ steps.r.outputs.end }}
@@ -49,7 +50,7 @@ jobs:
           git add data
           git diff --cached --quiet && exit 0
           git commit -m "data: ${{ steps.r.outputs.start }}〜${{ steps.r.outputs.end }}"
-          git pull --rebase -q && git push
+          sh tools/push_retry.sh
       - name: Review yesterday
         if: github.event_name == 'schedule'
         env:
@@ -60,4 +61,6 @@ jobs:
           git add data/review
           git diff --cached --quiet && exit 0
           git commit -qm "答え合わせ ${{ steps.r.outputs.start }}"
-          git pull --rebase -q && git push
+          sh tools/push_retry.sh
+      - if: failure()
+        run: sh tools/record_fail.sh collect-history

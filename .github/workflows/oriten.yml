@@ -26,3 +26,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ -n "${{ inputs.limit }}" ]; then python -m boatdata.oriten --limit ${{ inputs.limit }}; exit 0; fi
           python -m boatdata.oriten --until 06:40
+      - if: failure()
+        run: sh tools/record_fail.sh oriten

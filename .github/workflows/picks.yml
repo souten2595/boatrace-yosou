@@ -45,3 +45,5 @@ jobs:
           u="${{ inputs.until }}"
           [ -z "$u" ] && u=auto
           python -m boatdata.picks loop --until $u
+      - if: failure()
+        run: sh tools/record_fail.sh picks-notify

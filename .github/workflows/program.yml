@@ -36,7 +36,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/program && git commit -qm "program only: $(TZ=Asia/Tokyo date +%F)" && git pull -q --rebase && git push -q || true
+          git add data/program data/review/health; git commit -qm "program only: $(TZ=Asia/Tokyo date +%F)" && sh tools/push_retry.sh || true  # 先の保存は失敗しても続ける（後の保存でまとめて入る）
       - if: steps.done.outputs.skip != '1'
         name: Add swap
         run: |
@@ -53,4 +53,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/program data/picks && git commit -qm "program: $(TZ=Asia/Tokyo date +%F)" && git pull -q --rebase && git push -q || true
+          git add data/program data/picks data/review/health && git commit -qm "program: $(TZ=Asia/Tokyo date +%F)"; sh tools/push_retry.sh   # 失敗したらこの回を失敗にする（2026-12-12 C）
+      - if: failure()
+        run: sh tools/record_fail.sh program-today

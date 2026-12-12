@@ -19,6 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from .parse import parse_b, parse_k
+from . import check, health
 
 BASE = "https://www1.mbrace.or.jp/od2"
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -173,9 +174,21 @@ def _flush(by_year):
         ents, ke = cat("entries"), cat("k_entries")
         if not ents.empty and not ke.empty:
             ents = ents.merge(ke.drop(columns=["toban"]), on=ek, how="left")
+        bad, notes = check.day(races, ents, cat("payouts"))   # 入口の検査（2026-12-12 A）
+        if notes:
+            health.note("過去データ", notes)
+        pays = cat("payouts")
+        if bad:
+            def _keep(df):
+                if df.empty:
+                    return df
+                k = list(zip(pd.to_datetime(df["date"]), df["jcd"].astype(int), df["rno"].astype(int)))
+                b = {(pd.Timestamp(a), int(j), int(r)) for a, j, r in bad}
+                return df[[x not in b for x in k]]
+            races, ents, pays = _keep(races), _keep(ents), _keep(pays)
         _save("races", y, races, rk, m)
         _save("entries", y, ents, ek, m)
-        _save("payouts", y, cat("payouts"), ["date", "jcd", "rno", "bet", "combo"], m)
+        _save("payouts", y, pays, ["date", "jcd", "rno", "bet", "combo"], m)
         racers = cat("racers")
         if not racers.empty:
             _save("racers", 0, racers.drop_duplicates("toban", keep="last"), ["toban"])

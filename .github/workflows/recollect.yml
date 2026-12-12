@@ -37,3 +37,5 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -qm "過去データの取り直し（丸亀・下関、レース名の空白）"
           git pull -q --rebase && git push -q
+      - if: failure()
+        run: sh tools/record_fail.sh recollect

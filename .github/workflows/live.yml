@@ -36,3 +36,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           python -m boatdata.live loop --until ${{ steps.t.outputs.until }}
+      - if: failure()
+        run: sh tools/record_fail.sh live-record
