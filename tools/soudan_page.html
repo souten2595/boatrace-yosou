@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>クロに相談（試作）</title>
+<style>
+:root{--ink:#1b2430;--sub:#5d6875;--line:#e3e7ec;--bg:#f6f7f9;--card:#fff;--acc:#0b5c8e;--acc2:#e8f1f8;--up:#c2410c;--dn:#2563eb}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.5}
+header{background:var(--acc);color:#fff;padding:14px 14px 10px;position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:19px}
+header .meta{font-size:12px;opacity:.85}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;border:1px solid rgba(255,255,255,.5);color:#fff;background:transparent;border-radius:16px;padding:4px 11px;font-size:13px}
+.chip.on{background:#fff;color:var(--acc);font-weight:700}
+.rchip{flex:0 0 auto;border:1px solid rgba(255,255,255,.5);color:#fff;background:transparent;border-radius:10px;padding:3px 8px;font-size:12px;text-align:center;min-width:46px}
+.rchip b{display:block;font-size:14px}
+.rchip.on{background:#fff;color:var(--acc)}
+main{padding:10px 10px 60px;max-width:720px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:10px 0;overflow:hidden}
+.card h2{font-size:15px;margin:0;padding:10px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.card h2 small{font-weight:400;color:var(--sub);font-size:12px}
+.pad{padding:10px 12px}
+.waku{display:inline-flex;width:26px;height:26px;border-radius:6px;align-items:center;justify-content:center;font-weight:800;font-size:14px;flex:0 0 auto}
+.w1{background:#fff;color:#111;border:1.5px solid #222}.w2{background:#111;color:#fff}.w3{background:#e23b3b;color:#fff}
+.w4{background:#2563eb;color:#fff}.w5{background:#f5d70a;color:#111}.w6{background:#16a34a;color:#fff}
+.row{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row.sel{background:var(--acc2)}
+.row .nm{flex:1;min-width:0}
+.row .nm b{font-size:15px}
+.row .nm div{font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rate{width:96px;text-align:right;font-size:12px;color:var(--sub)}
+.rate b{font-size:16px;color:var(--ink)}
+.bar{height:5px;background:#e9edf1;border-radius:3px;margin-top:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--sub);font-weight:600;font-size:12px;background:#fafbfc}
+td:first-child,th:first-child{text-align:left}
+.up{color:var(--up);font-weight:700}.dn{color:var(--dn)}
+.nat{color:var(--sub);font-size:11px}
+details{border-top:1px solid var(--line)}
+details:first-of-type{border-top:0}
+summary{padding:10px 12px;font-weight:700;font-size:14px;cursor:pointer;list-style:none;display:flex;justify-content:space-between}
+summary::after{content:"＋";color:var(--sub)}
+details[open] summary::after{content:"－"}
+.note{font-size:12px;color:var(--sub);margin:6px 0}
+.pill{display:inline-block;border-radius:10px;background:#eef2f6;padding:1px 8px;font-size:12px;margin:2px 4px 2px 0}
+.fin{display:inline-block;width:20px;height:20px;border-radius:4px;text-align:center;font-size:12px;line-height:20px;margin:1px;background:#eef2f6}
+.fin.f1{background:#fde68a;font-weight:700}.fin.f2{background:#e0e7ff}.fin.f3{background:#dcfce7}
+.xs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.xb{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 9px;font-size:13px}
+.xb.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.pat td{text-align:center}
+.pat td:first-child{text-align:left}
+.tg{border:1px solid var(--line);background:#fff;border-radius:7px;width:44px;padding:5px 0;font-size:13px}
+.tg.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.tg.out.on{background:#6b7280;border-color:#6b7280}
+.sum{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;margin:8px 0}
+.sum b{font-size:17px}
+.btn{border:1px solid var(--acc);color:var(--acc);background:#fff;border-radius:8px;padding:6px 10px;font-size:13px}
+.empty{color:var(--sub);font-size:13px;padding:14px 12px}
+footer{font-size:11px;color:var(--sub);text-align:center;padding:16px}
+</style>
+</head>
+<body>
+<header>
+  <h1>クロに相談 <span style="font-size:12px;font-weight:400">試作</span></h1>
+  <div class="meta" id="meta">読み込み中…</div>
+  <div class="chips" id="venues"></div>
+  <div class="chips" id="races"></div>
+</header>
+<main id="main"><div class="empty">読み込み中…</div></main>
+<footer>個人研究用の試作です。数字は公式データからクロが計算したもので、公式とは関係ありません。舟券の購入はご自身の判断で。</footer>
+<script>
+const KIMN={1:"逃げ",2:"差し",3:"まくり",4:"まくり差し",5:"抜き",6:"恵まれ"};
+let IDX=null,RACE=null,cur={jcd:null,rno:null},sel=null,X=null,pat=null,sortBy="p";
+const $=id=>document.getElementById(id);
+const w=(n)=>`<span class="waku w${n}">${n}</span>`;
+const f1=v=>v==null?"－":(+v).toFixed(1);
+function diffCls(v,n){if(v==null||n==null)return"";const d=v-n;return d>=5?"up":d<=-5?"dn":""}
+async function getJSON(u){const r=await fetch(u,{cache:"no-store"});if(!r.ok)throw new Error(u);return r.json()}
+async function init(){
+  try{
+    const L=await getJSON("d/latest.json");
+    IDX=await getJSON(`d/${L.date}/index.json`);
+  }catch(e){$("main").innerHTML='<div class="empty">データがまだありません。</div>';return}
+  const d=IDX.date;$("meta").textContent=`${d.slice(0,4)}/${d.slice(4,6)}/${d.slice(6)} ・朝の予想（展示前）・更新 ${IDX.made}`;
+  const vs=[...new Map(IDX.races.map(r=>[r.jcd,r.venue])).entries()];
+  $("venues").innerHTML=vs.map(([j,v])=>`<button class="chip" data-j="${j}">${v}</button>`).join("");
+  $("venues").onclick=e=>{const b=e.target.closest(".chip");if(b)pickVenue(+b.dataset.j)};
+  const h=location.hash.slice(1).split("-");
+  if(h.length==2&&IDX.races.some(r=>r.jcd==+h[0]&&r.rno==+h[1])){pickVenue(+h[0],+h[1])}else pickVenue(vs[0][0]);
+}
+function pickVenue(j,rno){
+  cur.jcd=j;[...$("venues").children].forEach(b=>b.classList.toggle("on",+b.dataset.j==j));
+  const rs=IDX.races.filter(r=>r.jcd==j).sort((a,b)=>a.rno-b.rno);
+  $("races").innerHTML=rs.map(r=>`<button class="rchip" data-r="${r.rno}"><b>${r.rno}R</b>${r.deadline}</button>`).join("");
+  $("races").onclick=e=>{const b=e.target.closest(".rchip");if(b)pickRace(+b.dataset.r)};
+  const on=document.querySelector(`.chip[data-j="${j}"]`);on&&on.scrollIntoView({inline:"center",block:"nearest"});
+  pickRace(rno||rs[0].rno);
+}
+async function pickRace(r){
+  cur.rno=r;[...$("races").children].forEach(b=>b.classList.toggle("on",+b.dataset.r==r));
+  history.replaceState(null,"",`#${cur.jcd}-${r}`);
+  $("main").innerHTML='<div class="empty">読み込み中…</div>';
+  RACE=await getJSON(`d/${IDX.date}/${cur.jcd}-${r}.json`);
+  sel=null;X=null;pat={};for(let i=1;i<=6;i++)pat[i]=[1,1,1];
+  render();
+}
+function myRate(b){const c=b.cs&&b.cs[b.w];return c?c:null}
+function render(){
+  const R=RACE;
+  let h=`<div class="card"><h2><span>${R.venue} ${R.rno}R ${R.race_name}</span><small>締切 ${R.deadline}${R.day_no?` ・${R.day_no}日目`:""}</small></h2>`;
+  R.boats.forEach(b=>{const c=myRate(b),v=c?c.w:null;
+    h+=`<div class="row ${sel==b.w?"sel":""}" data-w="${b.w}">${w(b.w)}<div class="nm"><b>${b.name}</b> <span class="pill">${b.cls}</span><div>${b.branch||""} ${b.age?b.age+"歳":""} ・全国 ${b.nat_win??"－"} ・当地 ${b.loc_win??"－"}</div></div>
+    <div class="rate">${b.w}コース1着<br><b>${v==null?"－":f1(v)+"%"}</b> <span>${c?c.n+"走":""}</span><div class="bar"><i style="width:${Math.min(100,v||0)}%"></i></div></div></div>`});
+  h+=`<div class="pad note">右の数字はその選手の今回のコース（枠なり）の1着率（直近200走）。全国平均 ${f1(R.nat_c[1])}%（1コース）〜${f1(R.nat_c[6])}%（6コース）。選手をタップすると詳しいデータが出ます。</div></div>`;
+  h+=`<div id="detail"></div><div id="pattern"></div><div id="kuro"></div>`;
+  $("main").innerHTML=h;
+  $("main").querySelectorAll(".row[data-w]").forEach(el=>el.onclick=()=>{sel=+el.dataset.w;X=null;render();$("detail").scrollIntoView({behavior:"smooth"})});
+  if(sel)renderDetail();
+  renderPattern();renderKuro();
+}
+function finChips(a){return a&&a.length?a.map(x=>`<span class="fin ${x?"f"+x:""}">${x??"－"}</span>`).join(""):'<span class="note">記録なし</span>'}
+function renderDetail(){
+  const b=RACE.boats.find(x=>x.w==sel),R=RACE;
+  if(b.none){$("detail").innerHTML=`<div class="card"><h2>${w(b.w)} ${b.name}</h2><div class="empty">過去の出走記録がありません（データ不足）。</div></div>`;return}
+  let h=`<div class="card"><h2><span>${w(b.w)} ${b.name} <span class="pill">${b.cls}</span></span><small>登番 ${b.toban}</small></h2>`;
+  // 選手データ
+  h+=`<details open><summary>選手データ</summary><div class="pad"><table><tr><th>コース</th><th>走</th><th>1着</th><th>2連対</th><th>3連対</th><th>ST</th></tr>`;
+  for(let c=1;c<=6;c++){const s=b.cs[c];h+=`<tr${c==b.w?' style="background:#f3f8fc;font-weight:700"':""}><td>${c}コース${c==b.w?" ◀今回":""}</td>${s?`<td>${s.n}</td><td>${f1(s.w)}%</td><td>${f1(s.r2)}%</td><td>${f1(s.r3)}%</td><td>${s.st==null?"－":s.st.toFixed(2)}</td>`:'<td colspan=5 class="nat">記録なし</td>'}</tr>`}
+  h+=`</table><p class="note">直近200走ずつ（2023年〜・前日まで）</p>`;
+  const k=Object.entries(b.kim||{});h+=`<div><b style="font-size:13px">${b.w}コースでの勝ち方</b> ${k.length?k.map(([a,n])=>`<span class="pill">${a} ${n}</span>`).join(""):'<span class="note">勝ちなし</span>'}</div>`;
+  h+=`<div style="margin-top:6px"><b style="font-size:13px">同じ枠（${b.w}枠）の直近10走</b><br>${finChips(b.last_w)}</div>`;
+  h+=`<div style="margin-top:6px"><b style="font-size:13px">全体の直近10走</b><br>${finChips(b.last)}</div>`;
+  h+=`<div style="margin-top:6px;font-size:13px"><b>当地（直近3年）</b> ${b.loc.n}走 1着${f1(b.loc.w)}% 2連対${f1(b.loc.r2)}%</div>`;
+  h+=`<div style="margin-top:4px;font-size:13px"><b>今節</b> ${b.series&&b.series.length?b.series.join(" "):"初日・記録なし"} ・<b>モーター</b> ${b.motor??"－"}号機 2連率${b.motor_2r??"－"}%</div>`;
+  h+=`</div></details>`;
+  // そのコースで勝ったとき
+  const W=b.win,N=R.nat[b.w];
+  h+=`<details open><summary>${b.w}コースで勝ったときの2・3着</summary><div class="pad">`;
+  if(!W.n){h+=`<div class="note">${b.w}コースの勝ちがまだありません（データ不足）。</div>`}else{
+    h+=`<p class="note">この選手が${b.w}コースで勝った${W.n}回の、ほかのコースの着（カッコは全国2025〜で${b.w}コースが勝ったとき）。そのときの他のコースは毎回別の選手です。</p><table><tr><th>コース</th><th>2着</th><th>3着</th></tr>`;
+    for(let c=1;c<=6;c++){if(c==b.w)continue;h+=`<tr><td>${c}コース</td><td class="${diffCls(W.s[c],N.s[c])}">${f1(W.s[c])}% <span class="nat">(${f1(N.s[c])})</span></td><td class="${diffCls(W.t[c],N.t[c])}">${f1(W.t[c])}% <span class="nat">(${f1(N.t[c])})</span></td></tr>`}
+    h+=`</table>`;if(W.n<15)h+=`<p class="note">⚠ ${W.n}回と少ないので参考程度に。</p>`;
+  }
+  h+=`</div></details>`;
+  // Xコースが勝ったとき
+  const xs=Object.keys(b.wx||{}).map(Number);
+  h+=`<details open><summary>ほかのコースが勝ったときの着</summary><div class="pad"><p class="note">この選手が${b.w}コースにいたレースで、どのコースが勝ったときに各コースが何着だったか。${b.w}コースはこの選手本人、ほかのコースは毎回別の選手です。</p>`;
+  if(!xs.length)h+=`<div class="note">記録なし</div>`;else{
+    if(X==null||!b.wx[X])X=xs.sort((a,c)=>b.wx[c].n-b.wx[a].n)[0];
+    h+=`<div class="xs">${xs.sort((a,c)=>a-c).map(x=>`<button class="xb ${x==X?"on":""}" data-x="${x}">${x}コース勝ち（${b.wx[x].n}回）</button>`).join("")}</div>`;
+    const D=b.wx[X],NN=R.nat[X];
+    h+=`<table><tr><th>コース</th><th>2着</th><th>3着</th></tr>`;
+    for(let c=1;c<=6;c++){if(c==X)continue;h+=`<tr${c==b.w?' style="background:#f3f8fc;font-weight:700"':""}><td>${c}コース${c==b.w?"（本人）":""}</td><td class="${diffCls(D.s[c],NN.s[c])}">${f1(D.s[c])}% <span class="nat">(${f1(NN.s[c])})</span></td><td class="${diffCls(D.t[c],NN.t[c])}">${f1(D.t[c])}% <span class="nat">(${f1(NN.t[c])})</span></td></tr>`}
+    h+=`</table><p class="note">本人が4着以下：${f1(D.out)}%。カッコは全国2025〜で${X}コースが勝ったとき。${D.n<15?"⚠ 回数が少ないので参考程度に。":""}</p>`;
+  }
+  h+=`<button class="btn" id="mk1">この艇を1着にして買い目を見る</button></div></details></div>`;
+  $("detail").innerHTML=h;
+  $("detail").querySelectorAll(".xb").forEach(el=>el.onclick=()=>{X=+el.dataset.x;renderDetail()});
+  $("mk1").onclick=()=>{for(let i=1;i<=6;i++)pat[i]=[i==sel?1:0,pat[i][1],pat[i][2]];pat[sel]=[1,0,0];renderPattern();$("pattern").scrollIntoView({behavior:"smooth"})};
+}
+function combos(){
+  const T=RACE.kuro.tri;if(!T)return null;
+  const out=[];let k=0;
+  for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)for(let c=1;c<=6;c++){if(a==b||b==c||a==c)continue;const p=T[k++];if(pat[a][0]&&pat[b][1]&&pat[c][2])out.push({a,b,c,p})}
+  return out;
+}
+function renderPattern(){
+  const R=RACE;let h=`<div class="card"><h2><span>2着・3着・着外パターン</span><small>艇ごとに選ぶ</small></h2><div class="pad">`;
+  if(!R.kuro.tri){$("pattern").innerHTML=h+`<div class="note">このレースはクロの3連単の見立てがありません。</div></div></div>`;return}
+  h+=`<table class="pat"><tr><th>艇</th><th>1着</th><th>2着</th><th>3着</th><th>外</th></tr>`;
+  R.boats.forEach(b=>{const s=pat[b.w],out=!s[0]&&!s[1]&&!s[2];
+    h+=`<tr><td>${w(b.w)} <span style="font-size:12px">${b.name}</span></td>${[0,1,2].map(i=>`<td><button class="tg ${s[i]?"on":""}" data-w="${b.w}" data-i="${i}">${i+1}着</button></td>`).join("")}<td><button class="tg out ${out?"on":""}" data-w="${b.w}" data-i="x">外</button></td></tr>`});
+  h+=`</table><div style="margin-top:6px"><button class="btn" id="reset">全部に戻す</button></div>`;
+  const cs=combos(),tot=cs.reduce((s,x)=>s+x.p,0);
+  h+=`<div class="sum"><span>点数 <b>${cs.length}</b>点</span><span>クロの的中率 <b>${(tot*100).toFixed(1)}</b>%</span>${cs.length?`<span>合成で <b>${(1.2/Math.max(tot,1e-9)).toFixed(1)}</b>倍以上なら期待値1.2</span>`:""}</div>`;
+  if(cs.length){
+    h+=`<div class="xs"><button class="xb ${sortBy=="p"?"on":""}" data-s="p">当たりやすい順</button><button class="xb ${sortBy=="v"?"on":""}" data-s="v">投票画面の順</button></div>`;
+    const L=[...cs].sort(sortBy=="p"?(x,y)=>y.p-x.p:(x,y)=>x.a-y.a||x.b-y.b||x.c-y.c);
+    const show=L.slice(0,60);
+    h+=`<table><tr><th>買い目</th><th>クロの的中率</th><th>目安オッズ</th></tr>`+show.map(x=>`<tr><td>${w(x.a)}-${w(x.b)}-${w(x.c)}</td><td>${(x.p*100).toFixed(2)}%</td><td>${(1.2/x.p).toFixed(1)}倍〜</td></tr>`).join("")+`</table>`;
+    if(L.length>60)h+=`<p class="note">ほか${L.length-60}点（並びの下位）は省略。</p>`;
+    h+=`<p class="note">目安オッズ＝この倍率以上なら、クロの見立てで期待値1.2（買いの基準）に届く。締切前のオッズの下がりは含みません。クロの見立ては朝の予想（展示前）です。</p>`;
+  }else h+=`<div class="note">条件に合う買い目がありません。</div>`;
+  h+=`</div></div>`;$("pattern").innerHTML=h;
+  $("pattern").querySelectorAll(".tg").forEach(el=>el.onclick=()=>{const b=+el.dataset.w,i=el.dataset.i;
+    if(i=="x"){const out=!pat[b][0]&&!pat[b][1]&&!pat[b][2];pat[b]=out?[1,1,1]:[0,0,0]}else pat[b][+i]=pat[b][+i]?0:1;renderPattern()});
+  $("pattern").querySelectorAll(".xb[data-s]").forEach(el=>el.onclick=()=>{sortBy=el.dataset.s;renderPattern()});
+  $("reset").onclick=()=>{for(let i=1;i<=6;i++)pat[i]=[1,1,1];renderPattern()};
+}
+function renderKuro(){
+  const R=RACE,K=R.kuro;if(!K.p){$("kuro").innerHTML="";return}
+  const P=Object.entries(K.p).map(([k,v])=>[+k,v]).sort((a,b)=>b[1]-a[1]);
+  let h=`<div class="card"><h2><span>クロの予想と見解</span><small>朝の予想（展示前）</small></h2><div class="pad"><b style="font-size:13px">1着率</b>`;
+  P.forEach(([b,v])=>{const bt=R.boats.find(x=>x.w==b);h+=`<div class="row" style="padding:5px 0;border:0">${w(b)}<div class="nm">${bt?bt.name:""}</div><div class="rate"><b>${(v*100).toFixed(1)}%</b><div class="bar"><i style="width:${v*100}%"></i></div></div></div>`});
+  const top=P.slice(0,2);h+=`<div style="margin-top:8px"><b style="font-size:13px">勝つならどの決まり手か</b>`;
+  top.forEach(([b])=>{const k=K.kim&&K.kim[b];if(!k)return;const pk=Object.entries(k.pk||{}).sort((a,c)=>c[1]-a[1]).slice(0,2);
+    h+=`<div style="font-size:13px;margin-top:3px">${w(b)} ${pk.map(([m,v])=>`${KIMN[m]||m} ${(v*100).toFixed(0)}%`).join("・")}${k.n!=null&&k.n<3?'<span class="note">（本人の勝ちが少なく場の傾向）</span>':""}</div>`});
+  h+=`</div>`;
+  // 2着・3着の見立て（1着率トップの艇が勝ったとき）
+  const a=P[0][0],T=K.tri;if(T){let k=0;const s={},t={};let tot=0;
+    for(let x=1;x<=6;x++)for(let y=1;y<=6;y++)for(let z=1;z<=6;z++){if(x==y||y==z||x==z)continue;const p=T[k++];if(x!=a)continue;tot+=p;s[y]=(s[y]||0)+p;t[z]=(t[z]||0)+p}
+    const fmt=o=>Object.entries(o).sort((q,r)=>r[1]-q[1]).slice(0,3).map(([b,v])=>`${w(+b)} ${(v/tot*100).toFixed(0)}%`).join(" ");
+    h+=`<div style="margin-top:8px;font-size:13px"><b>${a}号艇が勝ったときの2着</b><br>${fmt(s)}</div><div style="margin-top:4px;font-size:13px"><b>3着</b><br>${fmt(t)}</div>`}
+  h+=`<p class="note">買い・見送りの判断は締切前の展示・オッズを入れた Discord の通知が正です。</p></div></div>`;
+  $("kuro").innerHTML=h;
+}
+init();
+</script>
+</body>
+</html>

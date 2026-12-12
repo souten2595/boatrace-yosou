@@ -1,0 +1,43 @@
+name: pages-deploy
+# 相談ページ（Cloudflare Pages の試作）を作って置く。データは公開リポジトリに入れず、ここで作ってそのままアップロードする。
+# 検索に出ない設定（robots.txt・noindex）。リンクを知る人だけが見られる。
+on:
+  push:
+    branches: [main]
+    paths: ["tools/soudan.py", "tools/soudan_page.html", ".github/workflows/pages-deploy.yml"]
+  workflow_dispatch:
+    inputs:
+      date: {description: "YYYYMMDD（空なら最新の朝の予想）", required: false, default: ""}
+concurrency: {group: pages, cancel-in-progress: false}
+env:
+  PROJECT: kuro-sd-ky3jqj
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get data
+        env: {DATA_TOKEN: "${{ secrets.DATA_TOKEN }}"}
+        run: |
+          # データが非公開リポジトリに移った後は、そこから取り出す（移る前は公開側の data/ をそのまま使う）
+          if [ ! -e data/races ] && [ -f tools/data_checkout.sh ]; then sh tools/data_checkout.sh; fi
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r requirements.txt
+      - run: python tools/soudan.py ${{ inputs.date }}
+      - name: Trim secrets
+        env:
+          A: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          B: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          a=$(printf %s "$A" | tr -d '[:space:]'); b=$(printf %s "$B" | tr -d '[:space:]')
+          echo "::add-mask::$a"; echo "::add-mask::$b"
+          echo "CLOUDFLARE_API_TOKEN=$a" >> $GITHUB_ENV; echo "CLOUDFLARE_ACCOUNT_ID=$b" >> $GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Deploy
+        run: |
+          npx -y wrangler@4 pages project create "$PROJECT" --production-branch main 2>/dev/null || true
+          npx -y wrangler@4 pages deploy site --project-name "$PROJECT" --branch main --commit-dirty=true
+          echo "URL: https://$PROJECT.pages.dev"
